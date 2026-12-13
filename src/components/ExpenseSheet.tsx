@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react'
+import { createExpense, deleteExpense, updateExpense } from '../lib/api'
+import { today } from '../lib/dates'
+import { kopToInput, parseAmount } from '../lib/money'
+import type { Category, Expense } from '../lib/types'
+import { CategoryBadge } from './CategoryBadge'
+import { Icon } from './Icon'
+
+interface Props {
+  categories: Category[]
+  expense?: Expense // set when editing
+  lastCategoryId?: string | null
+  onClose: () => void
+  onSaved: () => void
+}
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'del']
+
+export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onSaved }: Props) {
+  const active = categories.filter((c) => !c.archived || c.id === expense?.category_id)
+  const [amount, setAmount] = useState(expense ? kopToInput(expense.amount_kop) : '')
+  const [picked, setPicked] = useState<string | null>(expense?.category_id ?? lastCategoryId ?? null)
+  // Categories may still be loading when the sheet opens: fall back to the first one once they arrive.
+  const categoryId = picked ?? active[0]?.id ?? null
+  const setCategoryId = setPicked
+  const [date, setDate] = useState(expense?.spent_on ?? today())
+  const [comment, setComment] = useState(expense?.comment ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  function press(k: string) {
+    setAmount((a) => {
+      if (k === 'del') return a.slice(0, -1)
+      if (k === ',') return a.includes(',') ? a : (a || '0') + ','
+      const [, frac] = a.split(',')
+      if (frac !== undefined && frac.length >= 2) return a
+      if (a.replace(',', '').length >= 9) return a
+      return a === '0' ? k : a + k
+    })
+  }
+
+  // Physical keyboard support on desktop, only while the sheet is open.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement) return
+      if (/^[0-9]$/.test(e.key)) press(e.key)
+      else if (e.key === ',' || e.key === '.') press(',')
+      else if (e.key === 'Backspace') press('del')
+      else if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const kop = parseAmount(amount)
+
+  async function save() {
+    if (kop <= 0 || busy) return
+    setBusy(true)
+    setError('')
+    const input = { amount_kop: kop, category_id: categoryId, spent_on: date, comment: comment.trim() || null }
+    try {
+      if (expense) await updateExpense(expense.id, input)
+      else await createExpense(input)
+      onSaved()
+    } catch (e) {
+      setError((e as Error).message)
+      setBusy(false)
+    }
+  }
+
+  async function remove() {
+    if (!expense || busy) return
+    if (!window.confirm('Видалити цю витрату?')) return
+    setBusy(true)
+    try {
+      await deleteExpense(expense.id)
+      onSaved()
+    } catch (e) {
+      setError((e as Error).message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={expense ? 'Редагувати витрату' : 'Нова витрата'} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" />
+        <div className="sheet-head">
+          <button className="link" onClick={onClose}>Скасувати</button>
+          <h2>{expense ? 'Редагувати' : 'Нова витрата'}</h2>
+          {expense ? (
+            <button className="icon-btn danger" aria-label="Видалити" onClick={remove}><Icon name="trash" /></button>
+          ) : (
+            <span style={{ width: 44 }} />
+          )}
+        </div>
+
+        <div className="amount" aria-live="polite">{amount || '0'} <span className="muted">₴</span></div>
+
+        <div className="cat-grid">
+          {active.map((c) => (
+            <button key={c.id} className={c.id === categoryId ? 'cat selected' : 'cat'} aria-pressed={c.id === categoryId} onClick={() => setCategoryId(c.id)}>
+              <CategoryBadge category={c} size={32} />
+              <span>{c.name}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="row">
+          <label className="date-btn">
+            <Icon name="calendar" size={18} />
+            <input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value || today())} aria-label="Дата" />
+          </label>
+          <input className="field" placeholder="Коментар (необов'язково)" value={comment} onChange={(e) => setComment(e.target.value)} aria-label="Коментар" />
+        </div>
+
+        <div className="keypad">
+          {KEYS.map((k) => (
+            <button key={k} onClick={() => press(k)} aria-label={k === 'del' ? 'Стерти' : k}>
+              {k === 'del' ? <Icon name="backspace" /> : k}
+            </button>
+          ))}
+        </div>
+
+        {error && <p className="error">{error}</p>}
+        <button className="primary big" disabled={kop <= 0 || busy} onClick={save}>
+          {busy ? 'Зберігаю…' : 'Зберегти'}
+        </button>
+      </div>
+    </div>
+  )
+}
