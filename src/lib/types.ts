@@ -1,0 +1,19 @@
+export interface Category {
+  id: string
+  name: string
+  icon: string | null
+  color: string | null
+  sort_order: number
+  archived: boolean
+}
+
+export interface Expense {
+  id: string
+  amount_kop: number
+  category_id: string | null
+  spent_on: string // YYYY-MM-DD
+  comment: string | null
+  created_at: string
+}
+
+export type ExpenseInput = Pick<Expense, 'amount_kop' | 'category_id' | 'spent_on' | 'comment'>
