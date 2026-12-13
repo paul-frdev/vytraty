@@ -16,7 +16,7 @@ export function useMonthExpenses(ym: YM, reloadKey = 0) {
     const [from, to] = monthRange(ym.y, ym.m)
     listExpenses(from, to)
       .then((rows) => { if (!cancelled) { setExpenses(rows); setError('') } })
-      .catch((e: Error) => { if (!cancelled) setError(e.message) })
+      .catch((e: Error) => { if (!cancelled) { setExpenses([]); setError(e.message) } })
       .finally(() => { if (!cancelled) setLoadedKey(key) })
     return () => { cancelled = true }
   }, [ym.y, ym.m, key])
