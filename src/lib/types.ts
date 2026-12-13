@@ -17,3 +17,10 @@ export interface Expense {
 }
 
 export type ExpenseInput = Pick<Expense, 'amount_kop' | 'category_id' | 'spent_on' | 'comment'>
+
+export interface Budget {
+  id: string
+  category_id: string | null // null = overall monthly limit
+  monthly_limit_kop: number
+  warn_at_percent: number
+}

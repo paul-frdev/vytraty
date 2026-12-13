@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Category, Expense, ExpenseInput } from './types'
+import type { Budget, Category, Expense, ExpenseInput } from './types'
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -40,4 +40,19 @@ export async function updateExpense(id: string, input: ExpenseInput): Promise<vo
 
 export async function deleteExpense(id: string): Promise<void> {
   check(await supabase.from('expenses').delete().eq('id', id))
+}
+
+export async function listBudgets(): Promise<Budget[]> {
+  return check(await supabase.from('budgets').select('id, category_id, monthly_limit_kop, warn_at_percent'))
+}
+
+/** Creates or updates the budget for one scope (a category, or overall when categoryId is null). */
+export async function saveBudget(existing: Budget | undefined, categoryId: string | null, limitKop: number, warnAt: number): Promise<void> {
+  const row = { category_id: categoryId, monthly_limit_kop: limitKop, warn_at_percent: warnAt }
+  if (existing) check(await supabase.from('budgets').update(row).eq('id', existing.id))
+  else check(await supabase.from('budgets').insert(row))
+}
+
+export async function deleteBudget(id: string): Promise<void> {
+  check(await supabase.from('budgets').delete().eq('id', id))
 }

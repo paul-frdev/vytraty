@@ -1,35 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { ExpenseSheet } from '../components/ExpenseSheet'
 import { Icon } from '../components/Icon'
-import { listExpenses } from '../lib/api'
-import { dayTitle, monthRange, monthTitle } from '../lib/dates'
+import { MonthSwitcher } from '../components/MonthSwitcher'
+import { dayTitle } from '../lib/dates'
+import type { YM } from '../lib/month'
+import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { formatKop } from '../lib/money'
-import type { Category, Expense } from '../lib/types'
+import type { Budget, Category, Expense } from '../lib/types'
 
-export function Expenses({ categories }: { categories: Category[] }) {
-  const [now] = useState(() => new Date())
-  const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() })
-  const [expenses, setExpenses] = useState<Expense[]>([])
-  const [loadedKey, setLoadedKey] = useState('')
-  const [error, setError] = useState('')
+interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void }
+
+export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-
-  const key = `${ym.y}-${ym.m}-${reloadKey}`
-  const loading = loadedKey !== key
-
-  useEffect(() => {
-    let cancelled = false
-    const [from, to] = monthRange(ym.y, ym.m)
-    listExpenses(from, to)
-      .then((rows) => { if (!cancelled) { setExpenses(rows); setError('') } })
-      .catch((e: Error) => { if (!cancelled) setError(e.message) })
-      .finally(() => { if (!cancelled) setLoadedKey(key) })
-    return () => { cancelled = true }
-  }, [ym, key])
+  const { expenses, loading, error } = useMonthExpenses(ym, reloadKey)
 
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const monthTotal = expenses.reduce((s, e) => s + e.amount_kop, 0)
@@ -49,21 +36,21 @@ export function Expenses({ categories }: { categories: Category[] }) {
   }
 
   const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => e.category_id === c.id))
-  const shift = (d: number) => setYm(({ y, m }) => { const t = new Date(y, m + d, 1); return { y: t.getFullYear(), m: t.getMonth() } })
-  const isCurrent = ym.y === now.getFullYear() && ym.m === now.getMonth()
+  const alerts = budgetAlerts(budgets, expenses, byId)
   const lastCategoryId = expenses[0]?.category_id ?? null
 
   return (
     <>
       <header className="page-header">
-        <div className="month-row">
-          <button className="icon-btn" aria-label="Попередній місяць" onClick={() => shift(-1)}><Icon name="left" size={20} /></button>
-          <div className="month-title">
-            <h1>{monthTitle(ym.y, ym.m)}</h1>
-            <div className="month-total">{formatKop(monthTotal)}</div>
-          </div>
-          <button className="icon-btn" aria-label="Наступний місяць" onClick={() => shift(1)} disabled={isCurrent}><Icon name="right" size={20} /></button>
-        </div>
+        <MonthSwitcher ym={ym} onChange={onYmChange}>
+          <div className="month-total">{formatKop(monthTotal)}</div>
+        </MonthSwitcher>
+        {alerts.length > 0 && (
+          <button className={alerts.some((a) => a.over) ? 'alert over' : 'alert'} onClick={onOpenBudget}>
+            <Icon name="warning" size={18} />
+            <span>{alerts.map((a) => `${a.label}: ${a.pct}%`).join(' · ')}</span>
+          </button>
+        )}
         <label className="search">
           <Icon name="search" size={18} />
           <input placeholder="Пошук за коментарем" aria-label="Пошук" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -112,9 +99,21 @@ export function Expenses({ categories }: { categories: Category[] }) {
           expense={sheet.expense}
           lastCategoryId={lastCategoryId}
           onClose={() => setSheet(null)}
-          onSaved={() => { setSheet(null); setReloadKey((k) => k + 1) }}
+          onSaved={() => { setSheet(null); setReloadKey((k) => k + 1); onSaved() }}
         />
       )}
     </>
   )
+}
+
+function budgetAlerts(budgets: Budget[], expenses: Expense[], byId: Map<string, Category>) {
+  return budgets
+    .map((b) => {
+      const spent = expenses.filter((e) => b.category_id === null || e.category_id === b.category_id).reduce((s, e) => s + e.amount_kop, 0)
+      const pct = Math.round((spent / b.monthly_limit_kop) * 100)
+      const label = b.category_id === null ? 'Загальний бюджет' : byId.get(b.category_id)?.name ?? 'Категорія'
+      return { label, pct, over: pct >= 100, warn: pct >= b.warn_at_percent }
+    })
+    .filter((a) => a.warn)
+    .sort((a, b) => b.pct - a.pct)
 }

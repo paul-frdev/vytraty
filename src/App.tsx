@@ -1,14 +1,16 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
-import { listCategories } from './lib/api'
+import { listBudgets, listCategories } from './lib/api'
+import { currentYM, type YM } from './lib/month'
 import { isConfigured } from './lib/supabase'
-import type { Category } from './lib/types'
+import type { Budget as BudgetRow, Category } from './lib/types'
 import { useSession } from './lib/useSession'
 import { Expenses } from './pages/Expenses'
 import { Login } from './pages/Login'
-import { Placeholder } from './pages/Placeholder'
+import { Budget } from './pages/Budget'
 import { Settings } from './pages/Settings'
+import { Summary } from './pages/Summary'
 
 export default function App() {
   const { session, loading } = useSession()
@@ -27,21 +29,29 @@ export default function App() {
 
 function Shell({ session }: { session: Session }) {
   const [tab, setTab] = useState<Tab>('expenses')
+  const [ym, setYm] = useState<YM>(currentYM)
   const [categories, setCategories] = useState<Category[]>([])
+  const [budgets, setBudgets] = useState<BudgetRow[]>([])
+  const [dataVersion, setDataVersion] = useState(0)
   const [error, setError] = useState('')
 
   const reloadCategories = useCallback(() => {
     listCategories().then(setCategories).catch((e: Error) => setError(e.message))
   }, [])
-  useEffect(reloadCategories, [reloadCategories])
+  const reloadBudgets = useCallback(() => {
+    listBudgets().then(setBudgets).catch((e: Error) => setError(e.message))
+  }, [])
+  useEffect(() => { reloadCategories(); reloadBudgets() }, [reloadCategories, reloadBudgets])
+
+  const bump = () => setDataVersion((v) => v + 1)
 
   return (
     <div className="app">
       {error && <p className="error banner">{error}</p>}
       <div className="content">
-        {tab === 'expenses' && <Expenses categories={categories} />}
-        {tab === 'summary' && <Placeholder title="Підсумки" text="Діаграма й порівняння з минулим місяцем з'являться на кроці 3." />}
-        {tab === 'budget' && <Placeholder title="Бюджет" text="Ліміти й попередження з'являться на кроці 3." />}
+        {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} />}
+        {tab === 'summary' && <Summary categories={categories} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
+        {tab === 'budget' && <Budget categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
         {tab === 'settings' && <Settings session={session} categories={categories} onChanged={reloadCategories} />}
       </div>
       <TabBar tab={tab} onChange={setTab} />
