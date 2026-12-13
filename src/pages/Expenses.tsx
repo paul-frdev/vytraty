@@ -9,14 +9,13 @@ import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { formatKop } from '../lib/money'
 import type { Budget, Category, Expense } from '../lib/types'
 
-interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void }
+interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; dataVersion: number }
 
-export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget }: Props) {
+export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget, dataVersion }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null)
-  const [reloadKey, setReloadKey] = useState(0)
-  const { expenses, loading, error } = useMonthExpenses(ym, reloadKey)
+  const { expenses, loading, error } = useMonthExpenses(ym, dataVersion)
 
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const monthTotal = expenses.reduce((s, e) => s + e.amount_kop, 0)
@@ -76,10 +75,11 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
               {d.items.map((e) => {
                 const c = byId.get(e.category_id ?? '')
                 return (
-                  <button key={e.id} className="expense-row" onClick={() => setSheet({ expense: e })}>
+                  <button key={e.id} className="expense-row" disabled={e.pending} onClick={() => setSheet({ expense: e })}>
                     <CategoryBadge category={c} />
                     <span className="expense-text">
                       <span className="expense-cat">{c?.name ?? 'Без категорії'}</span>
+                      {e.pending && <span className="expense-note pending">Очікує інтернету</span>}
                       {e.comment && <span className="expense-note">{e.comment}</span>}
                     </span>
                     <span className="expense-amount">{formatKop(e.amount_kop)}</span>
@@ -99,7 +99,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
           expense={sheet.expense}
           lastCategoryId={lastCategoryId}
           onClose={() => setSheet(null)}
-          onSaved={() => { setSheet(null); setReloadKey((k) => k + 1); onSaved() }}
+          onSaved={() => { setSheet(null); onSaved() }}
         />
       )}
     </>

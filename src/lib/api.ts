@@ -30,10 +30,6 @@ export async function listExpenses(from: string, to: string): Promise<Expense[]>
   )
 }
 
-export async function createExpense(input: ExpenseInput): Promise<void> {
-  check(await supabase.from('expenses').insert(input))
-}
-
 export async function updateExpense(id: string, input: ExpenseInput): Promise<void> {
   check(await supabase.from('expenses').update(input).eq('id', id))
 }

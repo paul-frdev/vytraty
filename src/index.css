@@ -166,3 +166,16 @@ select.field { appearance: auto; }
 .big-input { font-size: 22px; height: 52px; }
 .sheet label { color: var(--muted); }
 .sheet label .field { color: var(--text); }
+
+/* Offline */
+.offline-banner { margin: 0; padding: 8px 16px; background: #fef3c7; color: #78350f; font-size: 13px; text-align: center; position: sticky; top: 0; z-index: 6; }
+.expense-row:disabled { opacity: 1; cursor: default; }
+.expense-note.pending { color: #b45309; }
+@media (min-width: 900px) { .offline-banner { margin-left: 200px; } }
+
+/* Backup */
+.backup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.file-btn { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.result { font-size: 14px; }
+.file-btn.disabled { opacity: 0.45; }

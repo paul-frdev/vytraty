@@ -1,0 +1,152 @@
+import { supabase } from './supabase'
+import { parseCsv, toCsv } from './csv'
+import { parseDate, parseMoney } from './parse'
+import { CATEGORY_COLORS } from './palette'
+import type { Budget, Category, Expense } from './types'
+
+export interface BackupFile {
+  app: 'vytraty'
+  version: 1
+  exported_at: string
+  categories: Category[]
+  expenses: Expense[]
+  budgets: Budget[]
+}
+
+async function all<T>(table: string, columns: string): Promise<T[]> {
+  const out: T[] = []
+  const page = 1000
+  for (let from = 0; ; from += page) {
+    const { data, error } = await supabase.from(table).select(columns).order('id').range(from, from + page - 1)
+    if (error) throw new Error(error.message)
+    out.push(...((data ?? []) as T[]))
+    if (!data || data.length < page) return out
+  }
+}
+
+export async function fetchBackup(): Promise<BackupFile> {
+  const [categories, expenses, budgets] = await Promise.all([
+    all<Category>('categories', 'id, name, icon, color, sort_order, archived'),
+    all<Expense>('expenses', 'id, amount_kop, category_id, spent_on, comment, created_at'),
+    all<Budget>('budgets', 'id, category_id, monthly_limit_kop, warn_at_percent'),
+  ])
+  expenses.sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at))
+  return { app: 'vytraty', version: 1, exported_at: new Date().toISOString(), categories, expenses, budgets }
+}
+
+export function backupToCsv(b: BackupFile): string {
+  const names = new Map(b.categories.map((c) => [c.id, c.name]))
+  const rows: (string | number)[][] = [['Дата', 'Сума', 'Категорія', 'Коментар']]
+  for (const e of b.expenses) {
+    rows.push([e.spent_on, (e.amount_kop / 100).toFixed(2).replace('.', ','), names.get(e.category_id ?? '') ?? '', e.comment ?? ''])
+  }
+  return toCsv(rows)
+}
+
+export function download(filename: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/* ---------- Import ---------- */
+
+interface ImportRow { spent_on: string; amount_kop: number; category: string; comment: string | null }
+export interface ImportResult { added: number; skipped: number; newCategories: number; errors: string[] }
+
+export function rowsFromCsv(text: string): { rows: ImportRow[]; errors: string[] } {
+  const table = parseCsv(text)
+  const errors: string[] = []
+  const rows: ImportRow[] = []
+  if (table.length === 0) return { rows, errors: ['Файл порожній.'] }
+  // Find columns by header name; fall back to Дата;Сума;Категорія;Коментар order.
+  const head = table[0].map((h) => h.trim().toLowerCase())
+  const find = (...names: string[]) => head.findIndex((h) => names.includes(h))
+  let iDate = find('дата', 'date', 'spent_on')
+  let iAmount = find('сума', 'amount', 'sum')
+  let iCat = find('категорія', 'category')
+  let iComment = find('коментар', 'comment', 'note')
+  const hasHeader = iDate >= 0 && iAmount >= 0
+  if (!hasHeader) { iDate = 0; iAmount = 1; iCat = 2; iComment = 3 }
+  table.slice(hasHeader ? 1 : 0).forEach((r, idx) => {
+    const line = idx + (hasHeader ? 2 : 1)
+    const spent_on = parseDate(r[iDate] ?? '')
+    const amount_kop = parseMoney(r[iAmount] ?? '')
+    if (!spent_on) return errors.push(`Рядок ${line}: незрозуміла дата «${r[iDate] ?? ''}»`)
+    if (!(amount_kop > 0)) return errors.push(`Рядок ${line}: незрозуміла сума «${r[iAmount] ?? ''}»`)
+    rows.push({ spent_on, amount_kop, category: (iCat >= 0 ? r[iCat] : '')?.trim() || 'Інше', comment: (iComment >= 0 ? r[iComment] : '')?.trim() || null })
+  })
+  return { rows, errors }
+}
+
+export function rowsFromBackup(b: BackupFile): ImportRow[] {
+  const names = new Map(b.categories.map((c) => [c.id, c.name]))
+  return b.expenses.map((e) => ({ spent_on: e.spent_on, amount_kop: e.amount_kop, category: names.get(e.category_id ?? '') ?? 'Інше', comment: e.comment }))
+}
+
+export function parseBackupJson(text: string): BackupFile {
+  const data = JSON.parse(text)
+  if (data?.app !== 'vytraty' || !Array.isArray(data.expenses) || !Array.isArray(data.categories)) {
+    throw new Error('Це не файл резервної копії «Витрат».')
+  }
+  return data as BackupFile
+}
+
+const key = (r: { spent_on: string; amount_kop: number; category: string; comment: string | null }) =>
+  [r.spent_on, r.amount_kop, r.category.toLowerCase(), (r.comment ?? '').trim()].join('|')
+
+/**
+ * Adds rows that are not already present (same date, amount, category and comment),
+ * creating missing categories by name. Safe to run twice on the same file.
+ */
+export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): Promise<ImportResult> {
+  const current = await fetchBackup()
+  const catByName = new Map(current.categories.map((c) => [c.name.toLowerCase(), c]))
+  const names = new Map(current.categories.map((c) => [c.id, c.name]))
+  const existing = new Set(current.expenses.map((e) => key({ ...e, category: names.get(e.category_id ?? '') ?? 'Інше' })))
+
+  let newCategories = 0
+  const needed = [...new Set(rows.map((r) => r.category))].filter((n) => !catByName.has(n.toLowerCase()))
+  let order = Math.max(0, ...current.categories.map((c) => c.sort_order))
+  for (const name of needed) {
+    const src = budgetsFrom?.categories.find((c) => c.name.toLowerCase() === name.toLowerCase())
+    const { data, error } = await supabase
+      .from('categories')
+      .insert({ name, color: src?.color ?? CATEGORY_COLORS[(current.categories.length + newCategories) % CATEGORY_COLORS.length], icon: src?.icon ?? null, sort_order: ++order })
+      .select('id, name, icon, color, sort_order, archived')
+      .single()
+    if (error) throw new Error(error.message)
+    catByName.set(name.toLowerCase(), data as Category)
+    newCategories++
+  }
+
+  const toInsert: { spent_on: string; amount_kop: number; category_id: string; comment: string | null }[] = []
+  let skipped = 0
+  for (const r of rows) {
+    const k = key(r)
+    if (existing.has(k)) { skipped++; continue }
+    existing.add(k)
+    toInsert.push({ spent_on: r.spent_on, amount_kop: r.amount_kop, category_id: catByName.get(r.category.toLowerCase())!.id, comment: r.comment })
+  }
+  for (let i = 0; i < toInsert.length; i += 500) {
+    const { error } = await supabase.from('expenses').insert(toInsert.slice(i, i + 500))
+    if (error) throw new Error(error.message)
+  }
+
+  // Budgets from a JSON backup: only add ones that don't exist yet for that scope.
+  if (budgetsFrom) {
+    const srcNames = new Map(budgetsFrom.categories.map((c) => [c.id, c.name.toLowerCase()]))
+    for (const b of budgetsFrom.budgets ?? []) {
+      const catId = b.category_id === null ? null : catByName.get(srcNames.get(b.category_id) ?? '')?.id
+      if (catId === undefined) continue
+      if (current.budgets.some((x) => x.category_id === catId)) continue
+      const { error } = await supabase.from('budgets').insert({ category_id: catId, monthly_limit_kop: b.monthly_limit_kop, warn_at_percent: b.warn_at_percent })
+      if (error) throw new Error(error.message)
+    }
+  }
+
+  return { added: toInsert.length, skipped, newCategories, errors: [] }
+}

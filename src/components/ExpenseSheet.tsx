@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { createExpense, deleteExpense, updateExpense } from '../lib/api'
+import { deleteExpense, updateExpense } from '../lib/api'
+import { addExpense } from '../lib/offline'
 import { today } from '../lib/dates'
 import { kopToInput, parseAmount } from '../lib/money'
 import type { Category, Expense } from '../lib/types'
@@ -61,7 +62,7 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
     const input = { amount_kop: kop, category_id: categoryId, spent_on: date, comment: comment.trim() || null }
     try {
       if (expense) await updateExpense(expense.id, input)
-      else await createExpense(input)
+      else await addExpense(input)
       onSaved()
     } catch (e) {
       setError((e as Error).message)
