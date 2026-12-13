@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { useState, type FormEvent } from 'react'
+import { BackupSection } from '../components/BackupSection'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { Icon } from '../components/Icon'
 import { createCategory, updateCategory } from '../lib/api'
@@ -7,7 +8,7 @@ import { CATEGORY_COLORS, categoryColor } from '../lib/palette'
 import { supabase } from '../lib/supabase'
 import type { Category } from '../lib/types'
 
-export function Settings({ session, categories, onChanged }: { session: Session; categories: Category[]; onChanged: () => void }) {
+export function Settings({ session, categories, onChanged, onImported }: { session: Session; categories: Category[]; onChanged: () => void; onImported: () => void }) {
   const [newName, setNewName] = useState('')
   const [error, setError] = useState('')
   const active = categories.filter((c) => !c.archived)
@@ -81,6 +82,9 @@ export function Settings({ session, categories, onChanged }: { session: Session;
             </div>
           </>
         )}
+
+        <h2 className="section-title">Резервна копія</h2>
+        <BackupSection onImported={onImported} />
 
         <h2 className="section-title">Акаунт</h2>
         <div className="card padded">

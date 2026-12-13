@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
 import { listBudgets, listCategories } from './lib/api'
 import { currentYM, type YM } from './lib/month'
+import { flushPending } from './lib/offline'
 import { isConfigured } from './lib/supabase'
 import type { Budget as BudgetRow, Category } from './lib/types'
 import { useSession } from './lib/useSession'
@@ -45,14 +46,27 @@ function Shell({ session }: { session: Session }) {
 
   const bump = () => setDataVersion((v) => v + 1)
 
+  // Send expenses queued offline: on start and whenever the connection returns.
+  const [online, setOnline] = useState(() => navigator.onLine)
+  useEffect(() => {
+    const sync = () => { flushPending().then((n) => { if (n > 0) setDataVersion((v) => v + 1) }).catch((e: Error) => setError(e.message)) }
+    const up = () => { setOnline(true); sync() }
+    const down = () => setOnline(false)
+    sync()
+    window.addEventListener('online', up)
+    window.addEventListener('offline', down)
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
+  }, [])
+
   return (
     <div className="app">
       {error && <p className="error banner">{error}</p>}
+      {!online && <p className="offline-banner">Немає інтернету. Нові витрати збережуться на пристрої й надішлються, коли зв'язок повернеться.</p>}
       <div className="content">
-        {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} />}
+        {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} dataVersion={dataVersion} />}
         {tab === 'summary' && <Summary categories={categories} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
-        {tab === 'settings' && <Settings session={session} categories={categories} onChanged={reloadCategories} />}
+        {tab === 'settings' && <Settings session={session} categories={categories} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} />}
       </div>
       <TabBar tab={tab} onChange={setTab} />
     </div>

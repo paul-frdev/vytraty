@@ -14,6 +14,7 @@ export interface Expense {
   spent_on: string // YYYY-MM-DD
   comment: string | null
   created_at: string
+  pending?: true // added offline, not yet on the server
 }
 
 export type ExpenseInput = Pick<Expense, 'amount_kop' | 'category_id' | 'spent_on' | 'comment'>
