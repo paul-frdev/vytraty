@@ -19,7 +19,10 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'del']
 export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onSaved }: Props) {
   const active = categories.filter((c) => !c.archived || c.id === expense?.category_id)
   const [amount, setAmount] = useState(expense ? kopToInput(expense.amount_kop) : '')
-  const [categoryId, setCategoryId] = useState<string | null>(expense?.category_id ?? lastCategoryId ?? active[0]?.id ?? null)
+  const [picked, setPicked] = useState<string | null>(expense?.category_id ?? lastCategoryId ?? null)
+  // Categories may still be loading when the sheet opens: fall back to the first one once they arrive.
+  const categoryId = picked ?? active[0]?.id ?? null
+  const setCategoryId = setPicked
   const [date, setDate] = useState(expense?.spent_on ?? today())
   const [comment, setComment] = useState(expense?.comment ?? '')
   const [busy, setBusy] = useState(false)
