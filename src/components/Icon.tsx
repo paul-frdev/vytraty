@@ -12,6 +12,8 @@ const paths = {
   backspace: 'M21 5H9l-6 7 6 7h12zM13 10l4 4M17 10l-4 4',
   up: 'M12 19V5M5 12l7-7 7 7',
   down: 'M12 5v14M19 12l-7 7-7-7',
+  warning: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  close: 'M18 6L6 18M6 6l12 12',
 } as const
 
 export type IconName = keyof typeof paths
