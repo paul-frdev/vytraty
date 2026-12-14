@@ -3,7 +3,7 @@ import { CategoryBadge } from '../components/CategoryBadge'
 import { ExpenseSheet } from '../components/ExpenseSheet'
 import { Icon } from '../components/Icon'
 import { MonthSwitcher } from '../components/MonthSwitcher'
-import { dayTitle } from '../lib/dates'
+import { dayTitle, periodTitle } from '../lib/dates'
 import type { YM } from '../lib/month'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { formatKop } from '../lib/money'
@@ -80,7 +80,9 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
                     <span className="expense-text">
                       <span className="expense-cat">{c?.name ?? 'Без категорії'}</span>
                       {e.pending && <span className="expense-note pending">Очікує інтернету</span>}
-                      {e.comment && <span className="expense-note">{e.comment}</span>}
+                      {(e.period_end || e.comment) && (
+                        <span className="expense-note">{[e.period_end && `За ${periodTitle(e.spent_on, e.period_end)}`, e.comment].filter(Boolean).join(' · ')}</span>
+                      )}
                     </span>
                     <span className="expense-amount">{formatKop(e.amount_kop)}</span>
                   </button>
