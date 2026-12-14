@@ -100,8 +100,8 @@ export function parseBackupJson(text: string): BackupFile {
   return data as BackupFile
 }
 
-const key = (r: { spent_on: string; amount_kop: number; category: string; comment: string | null }) =>
-  [r.spent_on, r.amount_kop, r.category.toLowerCase(), (r.comment ?? '').trim()].join('|')
+const key = (r: { spent_on: string; period_end?: string | null; amount_kop: number; category: string; comment: string | null }) =>
+  [r.spent_on, r.period_end ?? '', r.amount_kop, r.category.toLowerCase(), (r.comment ?? '').trim()].join('|')
 
 /**
  * Adds rows that are not already present (same date, amount, category and comment),
