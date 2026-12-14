@@ -180,3 +180,26 @@ select.field { appearance: auto; }
 .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .result { font-size: 14px; }
 .file-btn.disabled { opacity: 0.45; }
+
+/* Login */
+.center .google-btn { display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); }
+.or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface-2); }
+.center .seg button { min-height: 40px; border-radius: 9px; background: transparent; color: var(--muted); font-size: 15px; }
+.center .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.login-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+.center .link { width: auto; min-height: 40px; background: none; color: var(--muted); font-size: 14px; font-weight: 500; }
+
+/* Account */
+.avatar { flex: none; border-radius: 50%; object-fit: cover; }
+.avatar-letter { display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: #fff; font-weight: 700; }
+.profile-row { display: flex; align-items: center; gap: 12px; padding: 12px; width: 100%; text-align: left; color: var(--text); margin-top: 8px; }
+.profile-row > svg { color: var(--muted); }
+.profile-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.profile-row-text .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-name { font-size: 17px; font-weight: 600; }
+.card.padded.profile-card { align-items: center; text-align: center; margin-top: 8px; }
+.row-form { display: flex; gap: 8px; width: 100%; flex-direction: row; align-items: center; }
+.header-row { display: flex; align-items: center; gap: 4px; margin-left: -10px; }
+.card.padded.row-form { flex-direction: row; align-items: center; }
