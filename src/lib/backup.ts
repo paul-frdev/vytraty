@@ -27,7 +27,7 @@ async function all<T>(table: string, columns: string): Promise<T[]> {
 export async function fetchBackup(): Promise<BackupFile> {
   const [categories, expenses, budgets] = await Promise.all([
     all<Category>('categories', 'id, name, icon, color, sort_order, archived'),
-    all<Expense>('expenses', 'id, amount_kop, category_id, spent_on, comment, created_at'),
+    all<Expense>('expenses', 'id, amount_kop, category_id, spent_on, period_end, comment, created_at'),
     all<Budget>('budgets', 'id, category_id, monthly_limit_kop, warn_at_percent'),
   ])
   expenses.sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at))
@@ -36,9 +36,9 @@ export async function fetchBackup(): Promise<BackupFile> {
 
 export function backupToCsv(b: BackupFile): string {
   const names = new Map(b.categories.map((c) => [c.id, c.name]))
-  const rows: (string | number)[][] = [['Дата', 'Сума', 'Категорія', 'Коментар']]
+  const rows: (string | number)[][] = [['Дата', 'Сума', 'Категорія', 'Коментар', 'Період до']]
   for (const e of b.expenses) {
-    rows.push([e.spent_on, (e.amount_kop / 100).toFixed(2).replace('.', ','), names.get(e.category_id ?? '') ?? '', e.comment ?? ''])
+    rows.push([e.spent_on, (e.amount_kop / 100).toFixed(2).replace('.', ','), names.get(e.category_id ?? '') ?? '', e.comment ?? '', e.period_end ?? ''])
   }
   return toCsv(rows)
 }
@@ -54,7 +54,7 @@ export function download(filename: string, content: string, type: string) {
 
 /* ---------- Import ---------- */
 
-interface ImportRow { spent_on: string; amount_kop: number; category: string; comment: string | null }
+interface ImportRow { spent_on: string; period_end: string | null; amount_kop: number; category: string; comment: string | null }
 export interface ImportResult { added: number; skipped: number; newCategories: number; errors: string[] }
 
 export function rowsFromCsv(text: string): { rows: ImportRow[]; errors: string[] } {
@@ -69,22 +69,27 @@ export function rowsFromCsv(text: string): { rows: ImportRow[]; errors: string[]
   let iAmount = find('сума', 'amount', 'sum')
   let iCat = find('категорія', 'category')
   let iComment = find('коментар', 'comment', 'note')
+  let iEnd = find('період до', 'period_end', 'period end', 'до')
   const hasHeader = iDate >= 0 && iAmount >= 0
-  if (!hasHeader) { iDate = 0; iAmount = 1; iCat = 2; iComment = 3 }
+  if (!hasHeader) { iDate = 0; iAmount = 1; iCat = 2; iComment = 3; iEnd = 4 }
   table.slice(hasHeader ? 1 : 0).forEach((r, idx) => {
     const line = idx + (hasHeader ? 2 : 1)
     const spent_on = parseDate(r[iDate] ?? '')
     const amount_kop = parseMoney(r[iAmount] ?? '')
     if (!spent_on) return errors.push(`Рядок ${line}: незрозуміла дата «${r[iDate] ?? ''}»`)
     if (!(amount_kop > 0)) return errors.push(`Рядок ${line}: незрозуміла сума «${r[iAmount] ?? ''}»`)
-    rows.push({ spent_on, amount_kop, category: (iCat >= 0 ? r[iCat] : '')?.trim() || 'Інше', comment: (iComment >= 0 ? r[iComment] : '')?.trim() || null })
+    const endRaw = (iEnd >= 0 ? r[iEnd] : '')?.trim() ?? ''
+    const period_end = endRaw ? parseDate(endRaw) : null
+    if (period_end === '') return errors.push(`Рядок ${line}: незрозуміла дата кінця періоду «${endRaw}»`)
+    if (period_end && period_end < spent_on) return errors.push(`Рядок ${line}: кінець періоду раніше за початок`)
+    rows.push({ spent_on, period_end, amount_kop, category: (iCat >= 0 ? r[iCat] : '')?.trim() || 'Інше', comment: (iComment >= 0 ? r[iComment] : '')?.trim() || null })
   })
   return { rows, errors }
 }
 
 export function rowsFromBackup(b: BackupFile): ImportRow[] {
   const names = new Map(b.categories.map((c) => [c.id, c.name]))
-  return b.expenses.map((e) => ({ spent_on: e.spent_on, amount_kop: e.amount_kop, category: names.get(e.category_id ?? '') ?? 'Інше', comment: e.comment }))
+  return b.expenses.map((e) => ({ spent_on: e.spent_on, period_end: e.period_end ?? null, amount_kop: e.amount_kop, category: names.get(e.category_id ?? '') ?? 'Інше', comment: e.comment }))
 }
 
 export function parseBackupJson(text: string): BackupFile {
@@ -95,8 +100,8 @@ export function parseBackupJson(text: string): BackupFile {
   return data as BackupFile
 }
 
-const key = (r: { spent_on: string; amount_kop: number; category: string; comment: string | null }) =>
-  [r.spent_on, r.amount_kop, r.category.toLowerCase(), (r.comment ?? '').trim()].join('|')
+const key = (r: { spent_on: string; period_end?: string | null; amount_kop: number; category: string; comment: string | null }) =>
+  [r.spent_on, r.period_end ?? '', r.amount_kop, r.category.toLowerCase(), (r.comment ?? '').trim()].join('|')
 
 /**
  * Adds rows that are not already present (same date, amount, category and comment),
@@ -123,13 +128,13 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
     newCategories++
   }
 
-  const toInsert: { spent_on: string; amount_kop: number; category_id: string; comment: string | null }[] = []
+  const toInsert: { spent_on: string; period_end: string | null; amount_kop: number; category_id: string; comment: string | null }[] = []
   let skipped = 0
   for (const r of rows) {
     const k = key(r)
     if (existing.has(k)) { skipped++; continue }
     existing.add(k)
-    toInsert.push({ spent_on: r.spent_on, amount_kop: r.amount_kop, category_id: catByName.get(r.category.toLowerCase())!.id, comment: r.comment })
+    toInsert.push({ spent_on: r.spent_on, period_end: r.period_end, amount_kop: r.amount_kop, category_id: catByName.get(r.category.toLowerCase())!.id, comment: r.comment })
   }
   for (let i = 0; i < toInsert.length; i += 500) {
     const { error } = await supabase.from('expenses').insert(toInsert.slice(i, i + 500))

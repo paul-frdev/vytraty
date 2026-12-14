@@ -22,7 +22,7 @@ export async function listExpenses(from: string, to: string): Promise<Expense[]>
   return check(
     await supabase
       .from('expenses')
-      .select('id, amount_kop, category_id, spent_on, comment, created_at')
+      .select('id, amount_kop, category_id, spent_on, period_end, comment, created_at')
       .gte('spent_on', from)
       .lt('spent_on', to)
       .order('spent_on', { ascending: false })

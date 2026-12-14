@@ -19,6 +19,25 @@ export function monthTitle(year: number, month: number): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+/** Last day of the month that contains `iso`, as YYYY-MM-DD. */
+export function monthEnd(iso: string): string {
+  const [y, m] = iso.split('-').map(Number)
+  return toIsoDate(new Date(y, m, 0))
+}
+
+/** First day of the month that contains `iso`. */
+export function monthStart(iso: string): string {
+  return iso.slice(0, 8) + '01'
+}
+
+const shortFmt = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'short' })
+/** "1–31 груд." or "15 груд. – 14 січ." */
+export function periodTitle(from: string, to: string): string {
+  const d = (iso: string) => { const [y, m, dd] = iso.split('-').map(Number); return new Date(y, m - 1, dd) }
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${Number(from.slice(8))}–${shortFmt.format(d(to))}`
+  return `${shortFmt.format(d(from))} – ${shortFmt.format(d(to))}`
+}
+
 const dayFmt = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long' })
 export function dayTitle(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number)

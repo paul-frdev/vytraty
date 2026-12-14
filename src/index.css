@@ -109,7 +109,8 @@ label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; 
 .cat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .cat { min-height: 68px; padding: 6px 2px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .cat.selected { border: 2px solid var(--accent); background: var(--accent-soft); }
-.row { display: flex; gap: 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.row .chip { height: 44px; border-radius: 12px; }
 .date-btn { flex-direction: row; align-items: center; gap: 6px; height: 44px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--border-strong); color: var(--muted); }
 .date-btn input { border: 0; background: transparent; font-size: 14px; color: var(--text); }
 .keypad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

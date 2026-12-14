@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { deleteExpense, updateExpense } from '../lib/api'
 import { addExpense } from '../lib/offline'
-import { today } from '../lib/dates'
+import { monthEnd, monthStart, today } from '../lib/dates'
 import { kopToInput, parseAmount } from '../lib/money'
 import type { Category, Expense } from '../lib/types'
 import { CategoryBadge } from './CategoryBadge'
@@ -25,6 +25,7 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   const categoryId = picked ?? active[0]?.id ?? null
   const setCategoryId = setPicked
   const [date, setDate] = useState(expense?.spent_on ?? today())
+  const [periodEnd, setPeriodEnd] = useState<string | null>(expense?.period_end ?? null)
   const [comment, setComment] = useState(expense?.comment ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -54,12 +55,20 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   }, [onClose])
 
   const kop = parseAmount(amount)
+  const periodBad = periodEnd !== null && periodEnd < date
+
+  // Turning the period on proposes the whole month of the chosen date (e.g. rent), editable after.
+  function togglePeriod() {
+    if (periodEnd !== null) { setPeriodEnd(null); return }
+    setDate(monthStart(date))
+    setPeriodEnd(monthEnd(date))
+  }
 
   async function save() {
-    if (kop <= 0 || busy) return
+    if (kop <= 0 || busy || periodBad) return
     setBusy(true)
     setError('')
-    const input = { amount_kop: kop, category_id: categoryId, spent_on: date, comment: comment.trim() || null }
+    const input = { amount_kop: kop, category_id: categoryId, spent_on: date, period_end: periodEnd, comment: comment.trim() || null }
     try {
       if (expense) await updateExpense(expense.id, input)
       else await addExpense(input)
@@ -111,8 +120,18 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
         <div className="row">
           <label className="date-btn">
             <Icon name="calendar" size={18} />
-            <input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value || today())} aria-label="Дата" />
+            <input type="date" value={date} max={periodEnd === null ? today() : undefined} onChange={(e) => setDate(e.target.value || today())} aria-label={periodEnd === null ? 'Дата' : 'Початок періоду'} />
           </label>
+          {periodEnd !== null && (
+            <label className="date-btn">
+              <span>до</span>
+              <input type="date" value={periodEnd} min={date} onChange={(e) => setPeriodEnd(e.target.value || monthEnd(date))} aria-label="Кінець періоду" />
+            </label>
+          )}
+          <button className={periodEnd !== null ? 'chip on' : 'chip'} aria-pressed={periodEnd !== null} onClick={togglePeriod} title="Витрата за період, наприклад оренда за місяць">Період</button>
+        </div>
+        {periodBad && <p className="error">Кінець періоду має бути не раніше за початок.</p>}
+        <div className="row">
           <input className="field" placeholder="Коментар (необов'язково)" value={comment} onChange={(e) => setComment(e.target.value)} aria-label="Коментар" />
         </div>
 
@@ -125,7 +144,7 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
         </div>
 
         {error && <p className="error">{error}</p>}
-        <button className="primary big" disabled={kop <= 0 || busy} onClick={save}>
+        <button className="primary big" disabled={kop <= 0 || busy || periodBad} onClick={save}>
           {busy ? 'Зберігаю…' : 'Зберегти'}
         </button>
       </div>
