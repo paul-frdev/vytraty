@@ -52,3 +52,21 @@ export async function saveBudget(existing: Budget | undefined, categoryId: strin
 export async function deleteBudget(id: string): Promise<void> {
   check(await supabase.from('budgets').delete().eq('id', id))
 }
+
+export interface IngestTokenInfo {
+  created_at: string
+  last_used_at: string | null
+}
+
+export async function getIngestToken(): Promise<IngestTokenInfo | null> {
+  return check(await supabase.from('ingest_tokens').select('created_at, last_used_at').maybeSingle())
+}
+
+/** Creates a new key (the old one stops working) and returns it. It is shown only once. */
+export async function createIngestToken(): Promise<string> {
+  return check(await supabase.rpc('create_ingest_token'))
+}
+
+export async function revokeIngestToken(userId: string): Promise<void> {
+  check(await supabase.from('ingest_tokens').delete().eq('user_id', userId))
+}
