@@ -62,7 +62,7 @@ function Shell({ session }: { session: Session }) {
     <div className="app">
       {error && <p className="error banner">{error}</p>}
       {!online && <p className="offline-banner">Немає інтернету. Нові витрати збережуться на пристрої й надішлються, коли зв'язок повернеться.</p>}
-      <div className="content">
+      <div className="content" key={tab}>
         {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} dataVersion={dataVersion} />}
         {tab === 'summary' && <Summary categories={categories} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}

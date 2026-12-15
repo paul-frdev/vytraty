@@ -7,6 +7,7 @@ import { dayTitle, periodTitle } from '../lib/dates'
 import type { YM } from '../lib/month'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { formatKop } from '../lib/money'
+import { useCountUp } from '../lib/motion'
 import type { Budget, Category, Expense } from '../lib/types'
 
 interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; dataVersion: number }
@@ -18,7 +19,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
   const { expenses, loading, error } = useMonthExpenses(ym, dataVersion)
 
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
-  const monthTotal = expenses.reduce((s, e) => s + e.amount_kop, 0)
+  const monthTotal = useCountUp(expenses.reduce((s, e) => s + e.amount_kop, 0))
 
   const visible = expenses.filter((e) => {
     if (filter && e.category_id !== filter) return false
