@@ -40,7 +40,9 @@ function kyivToday(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date())
 }
 
-function json(status: number, body: unknown): Response {
+function json(status: number, body: Record<string, unknown>): Response {
+  // `message` is always set so a Shortcuts notification can show it, success or not.
+  if (body.error && !body.message) body = { ...body, message: `Помилка: ${body.error}` }
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } })
 }
 
