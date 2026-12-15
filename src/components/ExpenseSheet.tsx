@@ -3,6 +3,7 @@ import { deleteExpense, updateExpense } from '../lib/api'
 import { addExpense } from '../lib/offline'
 import { monthEnd, monthStart, today } from '../lib/dates'
 import { kopToInput, parseAmount } from '../lib/money'
+import { useSheetDismiss } from '../lib/motion'
 import type { Category, Expense } from '../lib/types'
 import { CategoryBadge } from './CategoryBadge'
 import { Icon } from './Icon'
@@ -29,6 +30,8 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   const [comment, setComment] = useState(expense?.comment ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { closing, dismiss } = useSheetDismiss()
+  const close = () => dismiss(onClose)
 
   function press(k: string) {
     setAmount((a) => {
@@ -48,11 +51,11 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
       if (/^[0-9]$/.test(e.key)) press(e.key)
       else if (e.key === ',' || e.key === '.') press(',')
       else if (e.key === 'Backspace') press('del')
-      else if (e.key === 'Escape') onClose()
+      else if (e.key === 'Escape') dismiss(onClose)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, dismiss])
 
   const kop = parseAmount(amount)
   const periodBad = periodEnd !== null && periodEnd < date
@@ -72,7 +75,7 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
     try {
       if (expense) await updateExpense(expense.id, input)
       else await addExpense(input)
-      onSaved()
+      dismiss(onSaved)
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -85,7 +88,7 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
     setBusy(true)
     try {
       await deleteExpense(expense.id)
-      onSaved()
+      dismiss(onSaved)
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -93,11 +96,11 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   }
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
+    <div className={closing ? 'sheet-backdrop closing' : 'sheet-backdrop'} onClick={close}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={expense ? 'Редагувати витрату' : 'Нова витрата'} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" />
         <div className="sheet-head">
-          <button className="link" onClick={onClose}>Скасувати</button>
+          <button className="link" onClick={close}>Скасувати</button>
           <h2>{expense ? 'Редагувати' : 'Нова витрата'}</h2>
           {expense ? (
             <button className="icon-btn danger" aria-label="Видалити" onClick={remove}><Icon name="trash" /></button>

@@ -5,6 +5,7 @@ import { MonthSwitcher } from '../components/MonthSwitcher'
 import { deleteBudget, saveBudget } from '../lib/api'
 import { monthProgress, type YM } from '../lib/month'
 import { formatKop, kopToInput, parseAmount } from '../lib/money'
+import { useSheetDismiss } from '../lib/motion'
 import type { Budget as BudgetRow, Category } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
@@ -123,10 +124,12 @@ function BudgetSheet({ title, editing, onClose, onSaved }: { title: string; edit
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const kop = parseAmount(amount.replace('.', ',').replace(/[^\d,]/g, ''))
+  const { closing, dismiss } = useSheetDismiss()
+  const close = () => dismiss(onClose)
 
   async function act(fn: () => Promise<void>) {
     setBusy(true); setError('')
-    try { await fn(); onSaved() } catch (e) { setError((e as Error).message); setBusy(false) }
+    try { await fn(); dismiss(onSaved) } catch (e) { setError((e as Error).message); setBusy(false) }
   }
 
   function submit(e: FormEvent) {
@@ -135,11 +138,11 @@ function BudgetSheet({ title, editing, onClose, onSaved }: { title: string; edit
   }
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
+    <div className={closing ? 'sheet-backdrop closing' : 'sheet-backdrop'} onClick={close}>
       <form className="sheet" role="dialog" aria-modal="true" aria-label={`Ліміт: ${title}`} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
         <div className="sheet-handle" />
         <div className="sheet-head">
-          <button type="button" className="link" onClick={onClose}>Скасувати</button>
+          <button type="button" className="link" onClick={close}>Скасувати</button>
           <h2>{title}</h2>
           {editing.budget ? (
             <button type="button" className="icon-btn danger" aria-label="Прибрати ліміт" onClick={() => window.confirm('Прибрати цей ліміт?') && act(() => deleteBudget(editing.budget!.id))}><Icon name="trash" /></button>

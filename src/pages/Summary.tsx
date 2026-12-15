@@ -4,6 +4,7 @@ import { MonthSwitcher } from '../components/MonthSwitcher'
 import { monthTitle } from '../lib/dates'
 import { shiftYM, type YM } from '../lib/month'
 import { formatKop } from '../lib/money'
+import { useCountUp } from '../lib/motion'
 import { categoryColor } from '../lib/palette'
 import type { Category, Expense } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
@@ -40,6 +41,7 @@ export function Summary({ categories, ym, onYmChange, reloadKey }: Props) {
   const diffPct = prevTotal > 0 ? Math.round((Math.abs(diff) / prevTotal) * 100) : null
   const prevName = monthTitle(prevYm.y, prevYm.m).split(' ')[0].toLowerCase()
   const loading = cur.loading || prev.loading
+  const shownTotal = useCountUp(total)
 
   return (
     <>
@@ -50,7 +52,7 @@ export function Summary({ categories, ym, onYmChange, reloadKey }: Props) {
         {(cur.error || prev.error) && <p className="error">{cur.error || prev.error}</p>}
         <section className="card padded">
           <span className="small muted">Витрачено за місяць</span>
-          <span className="big-number">{formatKop(total)}</span>
+          <span className="big-number">{formatKop(shownTotal)}</span>
           {!loading && prevTotal === 0 && <span className="small muted">За {prevName} витрат немає, порівнювати нема з чим.</span>}
           {!loading && prevTotal > 0 && diff === 0 && <span className="small muted">Стільки ж, скільки за {prevName}.</span>}
           {!loading && prevTotal > 0 && diff !== 0 && (

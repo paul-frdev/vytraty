@@ -13,6 +13,7 @@
   --accent-soft: #f0fdfa;
   --danger: #b91c1c;
   --tabbar-h: 76px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   color: var(--text);
   background: var(--bg);
 }
@@ -99,8 +100,7 @@ label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; 
 
 /* Add / edit sheet */
 .sheet-backdrop { position: fixed; inset: 0; z-index: 10; background: rgba(15, 23, 42, 0.55); display: flex; align-items: flex-end; justify-content: center; }
-.sheet { width: 100%; max-width: 480px; max-height: 100dvh; overflow-y: auto; background: var(--surface); border-radius: 24px 24px 0 0; padding: 12px 20px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; animation: up 0.18s ease-out; }
-@keyframes up { from { transform: translateY(40px); opacity: 0; } }
+.sheet { width: 100%; max-width: 480px; max-height: 100dvh; overflow-y: auto; background: var(--surface); border-radius: 24px 24px 0 0; padding: 12px 20px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; }
 @media (min-width: 900px) { .sheet-backdrop { align-items: center; } .sheet { border-radius: 24px; } }
 .sheet-handle { width: 40px; height: 4px; border-radius: 2px; background: var(--border-strong); align-self: center; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; }
@@ -203,3 +203,57 @@ select.field { appearance: auto; }
 .row-form { display: flex; gap: 8px; width: 100%; flex-direction: row; align-items: center; }
 .header-row { display: flex; align-items: center; gap: 4px; margin-left: -10px; }
 .card.padded.row-form { flex-direction: row; align-items: center; }
+
+/* Motion: only transform and opacity (GPU-composited), short durations, mount-only.
+   Nothing loops, and everything is switched off for "Reduce motion". */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes sheet-out { to { transform: translateY(100%); } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes donut-in { from { opacity: 0; transform: rotate(-90deg) scale(0.9); } }
+
+/* Tab switch: opacity only, so fixed children (FAB, sheets) keep their position. */
+.content { animation: fade-in 0.2s ease-out; }
+/* Page blocks and day groups rise in one after another (first few only). */
+.page-body > * { animation: rise-in 0.32s var(--ease-out) both; }
+.page-body > :nth-child(2) { animation-delay: 30ms; }
+.page-body > :nth-child(3) { animation-delay: 60ms; }
+.page-body > :nth-child(4) { animation-delay: 90ms; }
+.page-body > :nth-child(5) { animation-delay: 120ms; }
+.page-body > :nth-child(n+6) { animation-delay: 150ms; }
+.alert, .notice { animation: rise-in 0.25s var(--ease-out); }
+
+/* Bottom sheet */
+.sheet-backdrop { animation: fade-in 0.2s ease-out; }
+.sheet { animation: sheet-in 0.28s var(--ease-out); }
+.sheet-backdrop.closing { animation: fade-out 0.16s ease-in forwards; }
+.sheet-backdrop.closing .sheet { animation: sheet-out 0.16s ease-in forwards; }
+@media (min-width: 900px) {
+  .sheet { animation-name: pop-in; animation-duration: 0.2s; }
+  .sheet-backdrop.closing .sheet { animation-name: fade-out; }
+}
+
+/* Press feedback */
+.primary, .secondary, .chip, .cat, .fab, .icon-btn, .tab, .keypad button, .expense-row, .profile-row {
+  transition: transform 0.12s ease-out, background-color 0.15s, border-color 0.15s, color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.primary:active:not(:disabled), .secondary:active:not(:disabled), .chip:active, .cat:active, .icon-btn:active:not(:disabled), .keypad button:active { transform: scale(0.96); }
+.fab:active { transform: scale(0.92); }
+.expense-row:active:not(:disabled), .profile-row:active { background: var(--surface-2); }
+.tab svg { transition: transform 0.2s var(--ease-out); }
+.tab.active svg { transform: translateY(-2px); }
+@media (min-width: 900px) { .tab.active svg { transform: none; } }
+.fab { animation: pop-in 0.3s var(--ease-out) 0.1s both; }
+
+/* Charts */
+.fill { transform-origin: left; animation: grow-x 0.6s var(--ease-out); transition: width 0.4s var(--ease-out), background-color 0.3s; }
+.donut { animation: donut-in 0.5s var(--ease-out); }
+.donut circle { transition: stroke-dasharray 0.4s var(--ease-out), stroke-dashoffset 0.4s var(--ease-out); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
