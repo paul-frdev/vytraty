@@ -2,9 +2,10 @@
 // Його викликає автоматизація «Транзакція» в «Командах» на iPhone після оплати Apple Pay.
 //
 // Запит:  Authorization: Bearer <ключ>   (або поле "token" у тілі)
-// Тіло (JSON): { "amount": "₴123,45", "merchant": "Сільпо", "card": "...", "date": "2026-12-14" }
-//   amount  — число або текст із сумою в будь-якому форматі, як його дає iPhone
-//   merchant, card, date — необов'язкові; date за замовчуванням — сьогодні за Києвом
+// Тіло (JSON): { "amount": "₴123,45", "merchant": "Сільпо", "category": "Grocery", "card": "...", "date": "2026-12-14" }
+//   amount   — число або текст із сумою в будь-якому форматі, як його дає iPhone
+//   category — категорія продавця від Apple; зіставляється з категоріями застосунку
+//   merchant, category, card, date — необов'язкові; date за замовчуванням — сьогодні за Києвом
 
 const UAH = /₴|uah|грн/i
 const OTHER_CURRENCY = /[$€£zł]|usd|eur|gbp|pln/i
@@ -35,12 +36,31 @@ function parseAmountKop(raw: unknown): number | null {
   return Number.isSafeInteger(kop) && kop > 0 ? kop : null
 }
 
+// Apple merchant category (any language) → default app category name.
+const CATEGORY_HINTS: [RegExp, string][] = [
+  [/grocer|supermarket|food|drink|restaurant|dining|caf[eé]|coffee|bakery|bars?\b|продукт|їж|ресторан|каф/i, 'Їжа'],
+  [/fuel|gas|petrol|transport|transit|taxi|parking|auto|car\b|travel|airline|train|азс|пальн|транспорт|таксі|паркув/i, 'Транспорт'],
+  [/health|medic|pharma|drug|doctor|dental|hospital|здоров|аптек|лік/i, "Здоров'я"],
+  [/cloth|apparel|fashion|shoe|одяг|взутт/i, 'Одяг'],
+  [/entertain|fun|leisure|movie|cinema|music|game|sport|hobby|розваг|кіно|спорт/i, 'Розваги'],
+  [/utilit|electric|water|комунал|електр/i, 'Комунальні'],
+  [/phone|mobile|telecom|internet|зв.язок|мобільн/i, "Зв'язок"],
+  [/home|furnish|rent|hardware|житл|дім|меблі/i, 'Житло'],
+]
+
+function categoryHint(raw: string): string | null {
+  for (const [re, name] of CATEGORY_HINTS) if (re.test(raw)) return name
+  return null
+}
+
 function kyivToday(): string {
   // en-CA formats dates as YYYY-MM-DD.
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date())
 }
 
-function json(status: number, body: unknown): Response {
+function json(status: number, body: Record<string, unknown>): Response {
+  // `message` is always set so a Shortcuts notification can show it, success or not.
+  if (body.error && !body.message) body = { ...body, message: `Помилка: ${body.error}` }
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } })
 }
 
@@ -86,15 +106,17 @@ export async function POST(request: Request): Promise<Response> {
       p_merchant: text(body.merchant),
       p_spent_on: spentOn,
       p_note: notes.join(' · ') || null,
+      p_category_hint: categoryHint(text(body.category)),
     }),
   })
-  const data = (await res.json().catch(() => null)) as { status?: string; id?: string; message?: string; code?: string } | null
+  const data = (await res.json().catch(() => null)) as { status?: string; id?: string; category?: string | null; message?: string; code?: string } | null
   if (!res.ok) {
     if (data?.code === '28000') return json(401, { error: 'Невірний або відкликаний ключ.' })
     return json(res.status === 400 ? 400 : 502, { error: data?.message ?? 'Помилка бази даних.' })
   }
   const uah = (amountKop / 100).toFixed(2)
-  return json(200, { ...data, amount_kop: amountKop, message: data?.status === 'duplicate' ? `Вже записано: ${uah} ₴` : `Записано: ${uah} ₴` })
+  const cat = data?.category ? ` · ${data.category}` : ''
+  return json(200, { ...data, amount_kop: amountKop, message: `${data?.status === 'duplicate' ? 'Вже записано' : 'Записано'}: ${uah} ₴${cat}` })
 }
 
 export function GET(): Response {
