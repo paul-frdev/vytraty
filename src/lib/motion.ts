@@ -39,7 +39,8 @@ export function useSheetDismiss() {
   const [closing, setClosing] = useState(false)
   const done = useRef(false)
   const dismiss = useCallback((then: () => void) => {
-    if (done.current) return
+    // Already closing (e.g. cancelled while a save was in flight): still run the callback so the parent refreshes.
+    if (done.current) { then(); return }
     done.current = true
     if (reducedMotion()) { then(); return }
     setClosing(true)
