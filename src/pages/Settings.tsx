@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { useState, type FormEvent } from 'react'
+import { ApplePaySection } from '../components/ApplePaySection'
 import { Account, Avatar, displayName } from './Account'
 import { BackupSection } from '../components/BackupSection'
 import { CategoryBadge } from '../components/CategoryBadge'
@@ -98,6 +99,8 @@ export function Settings({ session, categories, onChanged, onImported }: { sessi
         <h2 className="section-title">Резервна копія</h2>
         <BackupSection onImported={onImported} />
 
+        <h2 className="section-title">Apple Pay</h2>
+        <ApplePaySection userId={session.user.id} />
       </main>
     </>
   )
