@@ -1,15 +1,16 @@
 import type { Session } from '@supabase/supabase-js'
 import { useState, type FormEvent } from 'react'
 import { ApplePaySection } from '../components/ApplePaySection'
+import { Account, Avatar, displayName } from './Account'
 import { BackupSection } from '../components/BackupSection'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { Icon } from '../components/Icon'
 import { createCategory, updateCategory } from '../lib/api'
 import { CATEGORY_COLORS, categoryColor } from '../lib/palette'
-import { supabase } from '../lib/supabase'
 import type { Category } from '../lib/types'
 
 export function Settings({ session, categories, onChanged, onImported }: { session: Session; categories: Category[]; onChanged: () => void; onImported: () => void }) {
+  const [showAccount, setShowAccount] = useState(false)
   const [newName, setNewName] = useState('')
   const [error, setError] = useState('')
   const active = categories.filter((c) => !c.archived)
@@ -43,10 +44,21 @@ export function Settings({ session, categories, onChanged, onImported }: { sessi
     })
   }
 
+  if (showAccount) return <Account session={session} onBack={() => setShowAccount(false)} />
+
   return (
     <>
       <header className="page-header"><h1 className="page-title">Налаштування</h1></header>
       <main className="page-body">
+        <button className="card profile-row" onClick={() => setShowAccount(true)}>
+          <Avatar user={session.user} size={44} />
+          <span className="profile-row-text">
+            <span className="profile-name">{displayName(session.user)}</span>
+            <span className="muted small">Особистий кабінет · {session.user.email}</span>
+          </span>
+          <Icon name="right" size={18} />
+        </button>
+
         <h2 className="section-title">Категорії</h2>
         <p className="muted small">Натисніть на назву, щоб перейменувати. Колір змінюється кнопкою з кружечком. Архівовані категорії зникають із форми, але старі витрати їх зберігають.</p>
         {error && <p className="error">{error}</p>}
@@ -89,12 +101,6 @@ export function Settings({ session, categories, onChanged, onImported }: { sessi
 
         <h2 className="section-title">Apple Pay</h2>
         <ApplePaySection userId={session.user.id} />
-
-        <h2 className="section-title">Акаунт</h2>
-        <div className="card padded">
-          <p className="small">Ви увійшли як {session.user.email}</p>
-          <button className="secondary" onClick={() => supabase.auth.signOut()}>Вийти</button>
-        </div>
       </main>
     </>
   )

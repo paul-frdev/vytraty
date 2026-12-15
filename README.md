@@ -25,6 +25,28 @@
 3. Натисніть **Deploy**. Отримаєте адресу на кшталт `https://vytraty.vercel.app`.
 4. У Supabase → Authentication → URL Configuration: поставте цю адресу в **Site URL**, а `http://localhost:5173` додайте в **Redirect URLs**, щоб працював і локальний запуск.
 
+## Вхід: Google, email + пароль, посилання на пошту
+На екрані входу є три способи: **Продовжити з Google**, **email і пароль** (вкладки «Вхід» / «Реєстрація») і запасний **вхід за посиланням**. Пароль можна задати або змінити в Налаштуваннях → Особистий кабінет.
+
+### 1. Google Cloud: OAuth-клієнт
+1. Відкрийте [console.cloud.google.com](https://console.cloud.google.com), створіть проєкт (наприклад, `vytraty`).
+2. **APIs & Services → OAuth consent screen** (або **Google Auth Platform → Branding**): назва застосунку «Витрати», ваш email як support і developer contact. Audience: **External**. Додайте свій Gmail у **Test users** (або натисніть **Publish app**, щоб входити міг будь-який акаунт).
+3. **Clients** (або **Credentials → Create credentials → OAuth client ID**): тип **Web application**.
+   - **Authorized JavaScript origins:** `https://vytraty-henna.vercel.app` і `http://localhost:5173`
+   - **Authorized redirect URIs:** `https://<ваш-project-ref>.supabase.co/auth/v1/callback` (точну адресу Supabase показує на сторінці провайдера Google, кнопка копіювання поруч із «Callback URL»).
+4. Збережіть **Client ID** і **Client secret**.
+
+### 2. Supabase: провайдер Google
+1. **Authentication → Sign In / Providers → Google**: увімкніть, вставте Client ID і Client secret, **Save**.
+2. **Authentication → URL Configuration**:
+   - **Site URL:** `https://vytraty-henna.vercel.app`
+   - **Redirect URLs:** `https://vytraty-henna.vercel.app/**`, `http://localhost:5173/**` і, для preview-деплоїв Vercel, `https://*-paulfrdevs-projects-f5e72b3b.vercel.app/**`
+
+### 3. Supabase: email + пароль
+1. **Authentication → Sign In / Providers → Email**: має бути увімкнено (за замовчуванням так).
+2. Для особистого застосунку зручно вимкнути **Confirm email**: тоді реєстрація не надсилає листа і не впирається в ліміт вбудованої пошти Supabase (кілька листів на годину). Якщо залишити ввімкненим, після реєстрації треба відкрити лист.
+3. Необов'язково: **Allow manual linking** (Authentication → Sign In / Providers) дозволяє кнопку «Підключити Google» в особистому кабінеті. Без неї Supabase і так сам об'єднує Google з наявним акаунтом, якщо email той самий.
+
 ## Встановлення на телефон
 - **iPhone (Safari):** відкрийте адресу → «Поділитися» → «На початковий екран».
 - **Android (Chrome):** відкрийте адресу → меню ⋮ → «Встановити застосунок».
