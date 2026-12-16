@@ -1,4 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { Button, ErrorText, Field } from '../components/ui'
+import { cn } from '../components/styles'
+import { emailOnly, loginSchema, type LoginForm } from '../lib/schemas'
 import { supabase } from '../lib/supabase'
 
 type Mode = 'signin' | 'signup'
@@ -26,12 +31,18 @@ function GoogleLogo() {
   )
 }
 
+const shell = 'mx-auto flex max-w-[420px] flex-col gap-3 px-4 py-8'
+const fieldBox = 'h-11 rounded-[10px] border border-line-strong bg-surface px-2.5 text-ink outline-accent aria-invalid:border-danger'
+
 export function Login() {
   const [mode, setMode] = useState<Mode>('signin')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [status, setStatus] = useState<Status>('idle')
   const [message, setMessage] = useState('')
+  const { register, handleSubmit, trigger, getValues, formState: { errors } } = useForm<LoginForm>({
+    resolver: zodResolver(loginSchema),
+    mode: 'onTouched',
+    defaultValues: { email: '', password: '' },
+  })
 
   const busy = status === 'busy'
 
@@ -50,8 +61,7 @@ export function Login() {
     if (error) fail(error)
   }
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault()
+  const onSubmit = handleSubmit(async ({ email, password }) => {
     setStatus('busy')
     if (mode === 'signin') {
       const { error } = await supabase.auth.signInWithPassword({ email, password })
@@ -72,10 +82,17 @@ export function Login() {
       setMessage(`Ми надіслали лист для підтвердження на ${email}. Відкрийте посилання з нього.`)
       setStatus('check-mail')
     }
+  })
+
+  /** Magic link and password reset need only a valid email, not the password. */
+  async function validEmail() {
+    if (!(await trigger('email'))) return null
+    return emailOnly.parse({ email: getValues('email') }).email
   }
 
   async function sendLink() {
-    if (!email) return fail({ message: 'Спершу введіть email.' })
+    const email = await validEmail()
+    if (!email) return
     setStatus('busy')
     const { error } = await supabase.auth.signInWithOtp({
       email,
@@ -87,7 +104,8 @@ export function Login() {
   }
 
   async function resetPassword() {
-    if (!email) return fail({ message: 'Спершу введіть email.' })
+    const email = await validEmail()
+    if (!email) return
     setStatus('busy')
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
     if (error) return fail(error)
@@ -97,55 +115,54 @@ export function Login() {
 
   if (status === 'check-mail') {
     return (
-      <main className="center stack">
-        <h1>Витрати</h1>
+      <main className={shell}>
+        <h1 className="m-0 text-3xl font-bold">Витрати</h1>
         <p>{message}</p>
-        <button type="button" className="link" onClick={() => setStatus('idle')}>Назад</button>
+        <Button variant="link" className="self-start" onClick={() => setStatus('idle')}>Назад</Button>
       </main>
     )
   }
 
-  return (
-    <main className="center stack">
-      <h1>Витрати</h1>
+  const segBtn = (on: boolean) => cn('min-h-10 rounded-[9px] text-[15px] transition-colors', on ? 'bg-surface text-ink shadow-sm' : 'text-muted')
 
-      <button type="button" className="google-btn" onClick={google} disabled={busy}>
+  return (
+    <main className={shell}>
+      <h1 className="m-0 text-3xl font-bold">Витрати</h1>
+
+      <Button variant="google" onClick={google} disabled={busy}>
         <GoogleLogo />
         Продовжити з Google
-      </button>
+      </Button>
 
-      <div className="or"><span>або</span></div>
+      <div className="flex items-center gap-3 text-[13px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"><span>або</span></div>
 
-      <div className="seg" role="tablist">
-        <button type="button" role="tab" aria-selected={mode === 'signin'} className={mode === 'signin' ? 'on' : ''} onClick={() => setMode('signin')}>Вхід</button>
-        <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'on' : ''} onClick={() => setMode('signup')}>Реєстрація</button>
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1" role="tablist">
+        <button type="button" role="tab" aria-selected={mode === 'signin'} className={segBtn(mode === 'signin')} onClick={() => setMode('signin')}>Вхід</button>
+        <button type="button" role="tab" aria-selected={mode === 'signup'} className={segBtn(mode === 'signup')} onClick={() => setMode('signup')}>Реєстрація</button>
       </div>
 
-      <form onSubmit={onSubmit} className="stack">
-        <label>
-          Email
-          <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label>
-          Пароль
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-3">
+        <Field label="Email" error={errors.email?.message} className="text-ink">
+          <input type="email" autoComplete="email" className={fieldBox} aria-invalid={errors.email ? true : undefined} {...register('email')} />
+        </Field>
+        <Field label="Пароль" error={errors.password?.message} className="text-ink">
           <input
             type="password"
-            required
-            minLength={6}
             autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            className={fieldBox}
+            aria-invalid={errors.password ? true : undefined}
+            {...register('password')}
           />
-        </label>
-        <button type="submit" disabled={busy}>
+        </Field>
+        <Button type="submit" variant="big" disabled={busy}>
           {busy ? 'Зачекайте…' : mode === 'signin' ? 'Увійти' : 'Зареєструватися'}
-        </button>
-        {status === 'error' && <p className="error">{message}</p>}
+        </Button>
+        {status === 'error' && <ErrorText>{message}</ErrorText>}
       </form>
 
-      <div className="login-links">
-        {mode === 'signin' && <button type="button" className="link small" onClick={resetPassword} disabled={busy}>Забули пароль?</button>}
-        <button type="button" className="link small" onClick={sendLink} disabled={busy}>Увійти за посиланням на пошту</button>
+      <div className="flex flex-wrap justify-between gap-1">
+        {mode === 'signin' && <Button variant="link" className="min-h-10 text-sm font-medium" onClick={resetPassword} disabled={busy}>Забули пароль?</Button>}
+        <Button variant="link" className="min-h-10 text-sm font-medium" onClick={sendLink} disabled={busy}>Увійти за посиланням на пошту</Button>
       </div>
     </main>
   )
