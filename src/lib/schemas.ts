@@ -1,0 +1,62 @@
+import { z } from 'zod'
+import { parseAmount } from './money'
+import { today } from './dates'
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+const MAX_KOP = 999_999_999 // 9 digits on the keypad
+
+/** Add / edit expense. `amount` is the keypad text ("1250,5"). */
+export const expenseSchema = z
+  .object({
+    amount: z.string().refine((s) => parseAmount(s) > 0, 'Введіть суму більше нуля.').refine((s) => parseAmount(s) <= MAX_KOP, 'Завелика сума.'),
+    categoryId: z.string().nullable(),
+    date: z.string().regex(ISO_DATE, 'Вкажіть дату.'),
+    periodEnd: z.string().regex(ISO_DATE, 'Вкажіть кінець періоду.').nullable(),
+    comment: z.string().trim().max(200, 'Коментар до 200 символів.'),
+  })
+  .superRefine((v, ctx) => {
+    if (v.periodEnd === null && v.date > today()) ctx.addIssue({ code: 'custom', path: ['date'], message: 'Дата не може бути в майбутньому.' })
+    if (v.periodEnd !== null && v.periodEnd < v.date) ctx.addIssue({ code: 'custom', path: ['periodEnd'], message: 'Кінець періоду має бути не раніше за початок.' })
+  })
+export type ExpenseForm = z.input<typeof expenseSchema>
+
+/** Budget limit in hryvnias, typed freely ("5000", "1 250,50"). */
+export const budgetSchema = z.object({
+  amount: z
+    .string()
+    .trim()
+    .min(1, 'Вкажіть ліміт.')
+    .refine((s) => /^\d[\d\s]*([.,]\d{1,2})?$/.test(s), 'Лише число, до двох знаків після коми.')
+    .refine((s) => budgetKop(s) > 0, 'Ліміт має бути більше нуля.')
+    .refine((s) => budgetKop(s) <= MAX_KOP, 'Завеликий ліміт.'),
+  warnAt: z.number().int().min(1).max(100),
+})
+export type BudgetForm = z.infer<typeof budgetSchema>
+export const budgetKop = (s: string) => parseAmount(s.replace(/\s/g, '').replace('.', ','))
+
+const email = z.string().trim().min(1, 'Введіть email.').pipe(z.email('Схоже, email написано з помилкою.'))
+const password = z.string().min(6, 'Пароль має містити щонайменше 6 символів.').max(72, 'Пароль до 72 символів.')
+
+export const loginSchema = z.object({ email, password })
+export type LoginForm = z.infer<typeof loginSchema>
+export const emailOnly = loginSchema.pick({ email: true })
+
+export const nameSchema = z.object({ name: z.string().trim().min(1, 'Введіть ім\'я.').max(60, 'Ім\'я до 60 символів.') })
+export type NameForm = z.infer<typeof nameSchema>
+
+export const passwordSchema = z.object({ password })
+export type PasswordForm = z.infer<typeof passwordSchema>
+
+/** Category name, unique among the user's categories (case-insensitive). */
+export function categorySchema(taken: string[]) {
+  const lower = new Set(taken.map((n) => n.trim().toLowerCase()))
+  return z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1, 'Введіть назву.')
+      .max(40, 'Назва до 40 символів.')
+      .refine((n) => !lower.has(n.toLowerCase()), 'Така категорія вже є.'),
+  })
+}
+export type CategoryForm = { name: string }

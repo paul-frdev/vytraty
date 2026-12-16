@@ -3,6 +3,8 @@ import { CategoryBadge } from '../components/CategoryBadge'
 import { ExpenseSheet } from '../components/ExpenseSheet'
 import { Icon } from '../components/Icon'
 import { MonthSwitcher } from '../components/MonthSwitcher'
+import { Card, Chip, ErrorText, Loading, PageBody, PageHeader, Skeleton } from '../components/ui'
+import { cn, overTone, warnTone } from '../components/styles'
 import { dayTitle, periodTitle } from '../lib/dates'
 import type { YM } from '../lib/month'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
@@ -41,60 +43,80 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
 
   return (
     <>
-      <header className="page-header">
+      <PageHeader>
         <MonthSwitcher ym={ym} onChange={onYmChange}>
-          <div className="month-total">{formatKop(monthTotal)}</div>
+          {loading && expenses.length === 0
+            ? <Skeleton className="mt-1.5 mb-1 h-7 w-36" />
+            : <div className="mt-0.5 text-[26px] font-bold">{formatKop(monthTotal)}</div>}
         </MonthSwitcher>
         {alerts.length > 0 && (
-          <button className={alerts.some((a) => a.over) ? 'alert over' : 'alert'} onClick={onOpenBudget}>
+          <button
+            type="button"
+            onClick={onOpenBudget}
+            className={cn('flex min-h-10 animate-rise-in items-center gap-2 rounded-xl border px-3 py-2 text-left text-[13px]', alerts.some((a) => a.over) ? overTone : warnTone)}
+          >
             <Icon name="warning" size={18} />
             <span>{alerts.map((a) => `${a.label}: ${a.pct}%`).join(' · ')}</span>
           </button>
         )}
-        <label className="search">
+        <label className="flex h-11 items-center gap-2 rounded-xl bg-surface-2 px-3 text-muted">
           <Icon name="search" size={18} />
-          <input placeholder="Пошук за коментарем" aria-label="Пошук" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="flex-1 border-0 bg-transparent text-[15px] text-ink outline-none" placeholder="Пошук за коментарем" aria-label="Пошук" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <div className="chips">
-          <button className={filter === null ? 'chip on' : 'chip'} onClick={() => setFilter(null)}>Усі</button>
+        <div className="scrollbar-none flex gap-2 overflow-x-auto">
+          <Chip on={filter === null} onClick={() => setFilter(null)}>Усі</Chip>
           {usedCats.map((c) => (
-            <button key={c.id} className={filter === c.id ? 'chip on' : 'chip'} onClick={() => setFilter(filter === c.id ? null : c.id)}>{c.name}</button>
+            <Chip key={c.id} on={filter === c.id} onClick={() => setFilter(filter === c.id ? null : c.id)}>{c.name}</Chip>
           ))}
         </div>
-      </header>
+      </PageHeader>
 
-      <main className="page-body">
-        {error && <p className="error">{error}</p>}
-        {loading && expenses.length === 0 && <p className="muted center-text">Завантаження…</p>}
-        {!loading && days.length === 0 && (
-          <p className="muted center-text">{expenses.length ? 'Нічого не знайдено.' : 'Цього місяця витрат ще немає. Натисніть «+», щоб додати першу.'}</p>
-        )}
-        {days.map((d) => (
-          <section key={d.date} className="day">
-            <div className="day-head"><span>{dayTitle(d.date)}</span><span>{formatKop(d.total)}</span></div>
-            <div className="card">
-              {d.items.map((e) => {
-                const c = byId.get(e.category_id ?? '')
-                return (
-                  <button key={e.id} className="expense-row" disabled={e.pending} onClick={() => setSheet({ expense: e })}>
-                    <CategoryBadge category={c} />
-                    <span className="expense-text">
-                      <span className="expense-cat">{c?.name ?? 'Без категорії'}</span>
-                      {e.pending && <span className="expense-note pending">Очікує інтернету</span>}
-                      {(e.period_end || e.comment) && (
-                        <span className="expense-note">{[e.period_end && `За ${periodTitle(e.spent_on, e.period_end)}`, e.comment].filter(Boolean).join(' · ')}</span>
-                      )}
-                    </span>
-                    <span className="expense-amount">{formatKop(e.amount_kop)}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </section>
-        ))}
-      </main>
+      {loading && expenses.length === 0 ? <ExpenseListSkeleton /> : (
+        <PageBody>
+          <ErrorText>{error}</ErrorText>
+          {days.length === 0 && (
+            <p className="px-4 py-8 text-center text-muted">{expenses.length ? 'Нічого не знайдено.' : 'Цього місяця витрат ще немає. Натисніть «+», щоб додати першу.'}</p>
+          )}
+          {days.map((d) => (
+            <section key={d.date}>
+              <div className="flex justify-between px-1 pt-3 pb-1.5 text-[13px] font-medium text-muted"><span>{dayTitle(d.date)}</span><span>{formatKop(d.total)}</span></div>
+              <Card>
+                {d.items.map((e) => {
+                  const c = byId.get(e.category_id ?? '')
+                  return (
+                    <button
+                      key={e.id}
+                      type="button"
+                      disabled={e.pending}
+                      onClick={() => setSheet({ expense: e })}
+                      className="flex w-full items-center gap-3 border-b border-line px-3.5 py-3 text-left transition-colors last:border-b-0 active:enabled:bg-surface-2 disabled:opacity-100"
+                    >
+                      <CategoryBadge category={c} />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-[15px] font-medium">{c?.name ?? 'Без категорії'}</span>
+                        {e.pending && <span className="text-[13px] text-amber-700">Очікує інтернету</span>}
+                        {(e.period_end || e.comment) && (
+                          <span className="truncate text-[13px] text-muted">{[e.period_end && `За ${periodTitle(e.spent_on, e.period_end)}`, e.comment].filter(Boolean).join(' · ')}</span>
+                        )}
+                      </span>
+                      <span className="text-[15px] font-semibold whitespace-nowrap">{formatKop(e.amount_kop)}</span>
+                    </button>
+                  )
+                })}
+              </Card>
+            </section>
+          ))}
+        </PageBody>
+      )}
 
-      <button className="fab" aria-label="Додати витрату" onClick={() => setSheet({})}><Icon name="plus" size={28} /></button>
+      <button
+        type="button"
+        aria-label="Додати витрату"
+        onClick={() => setSheet({})}
+        className="press fixed right-5 bottom-[calc(var(--tabbar-h)+20px+env(safe-area-inset-bottom))] z-[4] flex size-15 animate-fab-in items-center justify-center rounded-full bg-accent text-white shadow-[0_6px_16px_rgba(15,118,110,0.35)] active:scale-92 lg:right-[calc(50%-320px)]"
+      >
+        <Icon name="plus" size={28} />
+      </button>
 
       {sheet && (
         <ExpenseSheet
@@ -106,6 +128,28 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
         />
       )}
     </>
+  )
+}
+
+/** Placeholder for the month list: two day groups of expense rows. */
+export function ExpenseListSkeleton() {
+  return (
+    <Loading className="flex flex-col gap-1 px-4 pt-2">
+      {[3, 2].map((rows, g) => (
+        <section key={g}>
+          <div className="flex justify-between px-1 pt-3 pb-1.5"><Skeleton className="h-3.5 w-28" /><Skeleton className="h-3.5 w-16" /></div>
+          <Card>
+            {Array.from({ length: rows }, (_, i) => (
+              <div key={i} className="flex items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0">
+                <Skeleton className="size-10 flex-none rounded-[30%]" />
+                <span className="flex flex-1 flex-col gap-1.5"><Skeleton className="h-4 w-24" /><Skeleton className="h-3 w-40 max-w-full" /></span>
+                <Skeleton className="h-4 w-16" />
+              </div>
+            ))}
+          </Card>
+        </section>
+      ))}
+    </Loading>
   )
 }
 

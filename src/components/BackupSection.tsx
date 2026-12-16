@@ -1,6 +1,8 @@
 import { useState, type ChangeEvent } from 'react'
 import { backupToCsv, download, fetchBackup, importRows, parseBackupJson, rowsFromBackup, rowsFromCsv } from '../lib/backup'
 import { today } from '../lib/dates'
+import { Button, Card, ErrorText, Skeleton } from './ui'
+import { buttonClass, cn } from './styles'
 
 export function BackupSection({ onImported }: { onImported: () => void }) {
   const [busy, setBusy] = useState(false)
@@ -58,19 +60,19 @@ export function BackupSection({ onImported }: { onImported: () => void }) {
   }
 
   return (
-    <div className="card padded">
-      <p className="small muted">JSON зберігає все (витрати, категорії, бюджети) і підходить для відновлення. CSV відкривається в Excel чи Google Таблицях. Імпорт приймає обидва формати й не дублює витрати, які вже є.</p>
-      <div className="backup-actions">
-        <button className="secondary" disabled={busy} onClick={() => exportAs('json')}>Експорт JSON</button>
-        <button className="secondary" disabled={busy} onClick={() => exportAs('csv')}>Експорт CSV</button>
-        <label className={busy ? 'primary file-btn disabled' : 'primary file-btn'}>
+    <Card padded>
+      <p className="m-0 text-[13px] text-muted">JSON зберігає все (витрати, категорії, бюджети) і підходить для відновлення. CSV відкривається в Excel чи Google Таблицях. Імпорт приймає обидва формати й не дублює витрати, які вже є.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={busy} onClick={() => exportAs('json')}>Експорт JSON</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => exportAs('csv')}>Експорт CSV</Button>
+        <label className={cn(buttonClass('primary', 'relative inline-flex cursor-pointer items-center justify-center overflow-hidden'), busy && 'pointer-events-none opacity-45')}>
           Імпорт із файлу
-          <input type="file" accept=".json,.csv,application/json,text/csv" disabled={busy} onChange={onFile} />
+          <input type="file" className="absolute inset-0 cursor-pointer opacity-0" accept=".json,.csv,application/json,text/csv" disabled={busy} onChange={onFile} />
         </label>
       </div>
-      {busy && <p className="small muted">Зачекайте…</p>}
-      {message && <p className="result" role="status">{message}</p>}
-      {error && <p className="error">{error}</p>}
-    </div>
+      {busy && <div role="status" className="flex w-full flex-col gap-1.5"><span className="sr-only">Зачекайте…</span><Skeleton className="h-3.5 w-3/4" /><Skeleton className="h-3.5 w-1/2" /></div>}
+      {message && <p className="m-0 text-sm" role="status">{message}</p>}
+      <ErrorText>{error}</ErrorText>
+    </Card>
   )
 }

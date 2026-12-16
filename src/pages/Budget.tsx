@@ -1,20 +1,27 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMemo, useState } from 'react'
+import { useForm } from 'react-hook-form'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { Icon } from '../components/Icon'
 import { MonthSwitcher } from '../components/MonthSwitcher'
+import { Button, Card, ErrorText, Field, Input, Loading, PageBody, PageHeader, Select, Sheet, SheetHead, Skeleton } from '../components/ui'
+import { cn, overTone, warnTone } from '../components/styles'
 import { deleteBudget, saveBudget } from '../lib/api'
 import { monthProgress, type YM } from '../lib/month'
-import { formatKop, kopToInput, parseAmount } from '../lib/money'
+import { formatKop, kopToInput } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
+import { budgetKop, budgetSchema, type BudgetForm } from '../lib/schemas'
 import type { Budget as BudgetRow, Category } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
-interface Props { categories: Category[]; budgets: BudgetRow[]; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void }
+interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void }
 
 type Editing = { budget?: BudgetRow; categoryId: string | null }
 
-export function Budget({ categories, budgets, ym, onYmChange, reloadKey, onChanged }: Props) {
-  const { expenses, error } = useMonthExpenses(ym, reloadKey)
+const notice = 'flex animate-rise-in items-start gap-2.5 rounded-[14px] border px-3.5 py-3 text-sm [&>svg]:mt-px [&>svg]:flex-none'
+
+export function Budget({ categories, budgets, metaLoading, ym, onYmChange, reloadKey, onChanged }: Props) {
+  const { expenses, loading, error } = useMonthExpenses(ym, reloadKey)
   const [editing, setEditing] = useState<Editing | null>(null)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const { days, passed } = monthProgress(ym)
@@ -34,17 +41,18 @@ export function Budget({ categories, budgets, ym, onYmChange, reloadKey, onChang
 
   return (
     <>
-      <header className="page-header">
-        <MonthSwitcher ym={ym} onChange={onYmChange}><div className="small muted">Бюджет</div></MonthSwitcher>
-      </header>
-      <main className="page-body gap">
-        {error && <p className="error">{error}</p>}
+      <PageHeader>
+        <MonthSwitcher ym={ym} onChange={onYmChange}><div className="text-[13px] text-muted">Бюджет</div></MonthSwitcher>
+      </PageHeader>
+      {metaLoading || (loading && expenses.length === 0) ? <BudgetSkeleton /> : (
+      <PageBody gap>
+        <ErrorText>{error}</ErrorText>
 
         {warnings.map(({ b, pct }) => {
           const name = b.category_id === null ? 'Загальний бюджет' : byId.get(b.category_id)?.name ?? 'Категорія'
           const over = pct >= 100
           return (
-            <div key={b.id} className={over ? 'notice over' : 'notice'} role="status">
+            <div key={b.id} className={cn(notice, over ? overTone : warnTone)} role="status">
               <Icon name="warning" size={20} />
               <span>
                 {name}: {over ? `ліміт перевищено (${pct}%)` : `використано ${pct}% ліміту`}
@@ -54,37 +62,38 @@ export function Budget({ categories, budgets, ym, onYmChange, reloadKey, onChang
           )
         })}
 
-        <section className="card padded">
+        <Card as="section" padded>
           {overall ? (
             <BudgetBar title="Загальний ліміт" budget={overall} spent={spentFor(null)} big onEdit={() => setEditing({ budget: overall, categoryId: null })} />
           ) : (
-            <div className="empty-budget">
-              <span className="card-title">Загальний ліміт</span>
-              <span className="small muted">Ліміт на всі витрати за місяць. Витрачено {formatKop(spentFor(null))}.</span>
-              <button className="primary" onClick={() => setEditing({ categoryId: null })}>Встановити ліміт</button>
+            <div className="flex flex-col items-start gap-2">
+              <span className="text-[15px] font-semibold">Загальний ліміт</span>
+              <span className="text-[13px] text-muted">Ліміт на всі витрати за місяць. Витрачено {formatKop(spentFor(null))}.</span>
+              <Button onClick={() => setEditing({ categoryId: null })}>Встановити ліміт</Button>
             </div>
           )}
-        </section>
+        </Card>
 
-        <section className="card">
-          <h2 className="card-title padded-x">Ліміти категорій</h2>
-          {perCat.length === 0 && <p className="small muted padded-x">Поки немає. Додайте ліміт для категорії, на якій хочете економити.</p>}
+        <Card as="section">
+          <h2 className="m-0 px-4 pt-3.5 pb-1 text-[15px] font-semibold">Ліміти категорій</h2>
+          {perCat.length === 0 && <p className="m-0 px-4 pt-1 pb-3 text-[13px] text-muted">Поки немає. Додайте ліміт для категорії, на якій хочете економити.</p>}
           {perCat.map((b) => (
-            <div key={b.id} className="budget-row">
+            <div key={b.id} className="border-b border-line px-4">
               <BudgetBar title={byId.get(b.category_id!)?.name ?? 'Категорія'} category={byId.get(b.category_id!)} budget={b} spent={spentFor(b.category_id)} onEdit={() => setEditing({ budget: b, categoryId: b.category_id })} />
             </div>
           ))}
           {free.length > 0 && (
-            <label className="add-limit">
+            <label className="relative flex min-h-12 cursor-pointer items-center justify-center text-sm font-semibold text-accent">
               <span>+ Ліміт для категорії</span>
-              <select value="" onChange={(e) => e.target.value && setEditing({ categoryId: e.target.value })} aria-label="Вибрати категорію для ліміту">
+              <select className="absolute inset-0 cursor-pointer opacity-0" value="" onChange={(e) => e.target.value && setEditing({ categoryId: e.target.value })} aria-label="Вибрати категорію для ліміту">
                 <option value="">Вибрати…</option>
                 {free.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
           )}
-        </section>
-      </main>
+        </Card>
+      </PageBody>
+      )}
 
       {editing && (
         <BudgetSheet
@@ -98,70 +107,93 @@ export function Budget({ categories, budgets, ym, onYmChange, reloadKey, onChang
   )
 }
 
+function BudgetSkeleton() {
+  return (
+    <Loading className="flex flex-col gap-3 px-4 pt-3">
+      <Card padded className="items-stretch">
+        <div className="flex justify-between"><Skeleton className="h-4 w-32" /><Skeleton className="h-4 w-10" /></div>
+        <Skeleton className="h-3 w-full rounded-full" />
+        <div className="flex justify-between"><Skeleton className="h-3 w-40" /><Skeleton className="h-3 w-24" /></div>
+      </Card>
+      <Card>
+        <div className="px-4 pt-3.5 pb-1"><Skeleton className="h-4 w-36" /></div>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex flex-col gap-2 border-b border-line px-4 py-3 last:border-b-0">
+            <div className="flex items-center gap-2.5"><Skeleton className="size-7 rounded-[30%]" /><Skeleton className="h-4 flex-1" /><Skeleton className="h-4 w-9" /></div>
+            <Skeleton className="h-2 w-full rounded-full" />
+          </div>
+        ))}
+      </Card>
+    </Loading>
+  )
+}
+
+const levelText = { ok: 'text-muted', warn: 'text-amber-700 dark:text-amber-400', over: 'text-danger' }
+const levelFill = { ok: 'bg-accent', warn: 'bg-amber-600', over: 'bg-red-600' }
+
 function BudgetBar({ title, category, budget, spent, big, onEdit }: { title: string; category?: Category; budget: BudgetRow; spent: number; big?: boolean; onEdit: () => void }) {
   const pct = Math.round((spent / budget.monthly_limit_kop) * 100)
   const level = pct >= 100 ? 'over' : pct >= budget.warn_at_percent ? 'warn' : 'ok'
   const left = budget.monthly_limit_kop - spent
   return (
-    <button className="budget-bar" onClick={onEdit} aria-label={`${title}: ${pct}%. Змінити ліміт`}>
-      <span className="budget-head">
+    <button type="button" className={cn('flex w-full flex-col gap-2 text-left', big ? 'p-0' : 'py-3')} onClick={onEdit} aria-label={`${title}: ${pct}%. Змінити ліміт`}>
+      <span className="flex items-center gap-2.5 text-sm">
         {category && <CategoryBadge category={category} size={28} />}
-        <span className={big ? 'card-title grow' : 'strong grow'}>{title}</span>
-        <span className={`pct ${level}`}>{pct}%</span>
+        <span className={cn('min-w-0 flex-1', big ? 'text-[15px] font-semibold' : 'font-semibold whitespace-nowrap')}>{title}</span>
+        <span className={cn('text-[13px] font-semibold', levelText[level])}>{pct}%</span>
       </span>
-      <span className={big ? 'track big' : 'track'}><span className={`fill ${level}`} style={{ width: `${Math.min(pct, 100)}%` }} /></span>
-      <span className="budget-foot small">
+      <span className={cn('block overflow-hidden bg-surface-2', big ? 'h-3 rounded-md' : 'h-2 rounded')}>
+        <span
+          className={cn('block h-full origin-left animate-grow-x rounded-[inherit] transition-[width,background-color] duration-400 ease-(--ease-soft)', levelFill[level])}
+          style={{ width: `${Math.min(pct, 100)}%` }}
+        />
+      </span>
+      <span className="flex flex-wrap justify-between gap-2 text-[13px]">
         <span><b>{formatKop(spent)}</b> з {formatKop(budget.monthly_limit_kop)}</span>
-        <span className={left < 0 ? 'delta up' : 'muted'}>{left < 0 ? `понад ліміт ${formatKop(-left)}` : `залишок ${formatKop(left)}`}</span>
+        <span className={left < 0 ? 'text-amber-700 dark:text-amber-400' : 'text-muted'}>{left < 0 ? `понад ліміт ${formatKop(-left)}` : `залишок ${formatKop(left)}`}</span>
       </span>
     </button>
   )
 }
 
 function BudgetSheet({ title, editing, onClose, onSaved }: { title: string; editing: Editing; onClose: () => void; onSaved: () => void }) {
-  const [amount, setAmount] = useState(editing.budget ? kopToInput(editing.budget.monthly_limit_kop).replace(',', '.') : '')
-  const [warnAt, setWarnAt] = useState(editing.budget?.warn_at_percent ?? 80)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const kop = parseAmount(amount.replace('.', ',').replace(/[^\d,]/g, ''))
   const { closing, dismiss } = useSheetDismiss()
   const close = () => dismiss(onClose)
+  const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<BudgetForm>({
+    resolver: zodResolver(budgetSchema),
+    mode: 'onTouched',
+    defaultValues: {
+      amount: editing.budget ? kopToInput(editing.budget.monthly_limit_kop) : '',
+      warnAt: editing.budget?.warn_at_percent ?? 80,
+    },
+  })
 
   async function act(fn: () => Promise<void>) {
-    setBusy(true); setError('')
-    try { await fn(); dismiss(onSaved) } catch (e) { setError((e as Error).message); setBusy(false) }
+    try { await fn(); dismiss(onSaved) } catch (e) { setError('root', { message: (e as Error).message }) }
   }
 
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    if (kop > 0) act(() => saveBudget(editing.budget, editing.categoryId, kop, warnAt))
-  }
+  const submit = handleSubmit((v) => act(() => saveBudget(editing.budget, editing.categoryId, budgetKop(v.amount), v.warnAt)))
 
   return (
-    <div className={closing ? 'sheet-backdrop closing' : 'sheet-backdrop'} onClick={close}>
-      <form className="sheet" role="dialog" aria-modal="true" aria-label={`Ліміт: ${title}`} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <div className="sheet-handle" />
-        <div className="sheet-head">
-          <button type="button" className="link" onClick={close}>Скасувати</button>
-          <h2>{title}</h2>
-          {editing.budget ? (
-            <button type="button" className="icon-btn danger" aria-label="Прибрати ліміт" onClick={() => window.confirm('Прибрати цей ліміт?') && act(() => deleteBudget(editing.budget!.id))}><Icon name="trash" /></button>
-          ) : <span style={{ width: 44 }} />}
-        </div>
-        <label>
-          Ліміт на місяць, ₴
-          <input className="field big-input" inputMode="decimal" autoFocus placeholder="Наприклад, 5000" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </label>
-        <label>
-          Попередити, коли витрачено
-          <select className="field" value={warnAt} onChange={(e) => setWarnAt(Number(e.target.value))}>
-            {[50, 70, 80, 90, 95].map((p) => <option key={p} value={p}>{p}%</option>)}
-          </select>
-        </label>
-        {error && <p className="error">{error}</p>}
-        <button className="primary big" type="submit" disabled={kop <= 0 || busy}>{busy ? 'Зберігаю…' : 'Зберегти'}</button>
-      </form>
-    </div>
+    <Sheet as="form" closing={closing} onClose={close} label={`Ліміт: ${title}`} onSubmit={submit}>
+      <SheetHead
+        title={title}
+        onCancel={close}
+        action={editing.budget && (
+          <Button variant="danger-icon" aria-label="Прибрати ліміт" onClick={() => window.confirm('Прибрати цей ліміт?') && act(() => deleteBudget(editing.budget!.id))}><Icon name="trash" /></Button>
+        )}
+      />
+      <Field label="Ліміт на місяць, ₴" error={errors.amount?.message}>
+        <Input className="h-[52px] text-[22px]" inputMode="decimal" autoFocus placeholder="Наприклад, 5000" aria-invalid={errors.amount ? true : undefined} {...register('amount')} />
+      </Field>
+      <Field label="Попередити, коли витрачено" error={errors.warnAt?.message}>
+        <Select {...register('warnAt', { valueAsNumber: true })}>
+          {[50, 70, 80, 90, 95].map((p) => <option key={p} value={p}>{p}%</option>)}
+        </Select>
+      </Field>
+      <ErrorText>{errors.root?.message}</ErrorText>
+      <Button variant="big" type="submit" disabled={isSubmitting}>{isSubmitting ? 'Зберігаю…' : 'Зберегти'}</Button>
+    </Sheet>
   )
 }
 

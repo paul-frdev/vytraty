@@ -7,7 +7,8 @@ import { flushPending } from './lib/offline'
 import { isConfigured } from './lib/supabase'
 import type { Budget as BudgetRow, Category } from './lib/types'
 import { useSession } from './lib/useSession'
-import { Expenses } from './pages/Expenses'
+import { ExpenseListSkeleton, Expenses } from './pages/Expenses'
+import { PageHeader, Skeleton } from './components/ui'
 import { Login } from './pages/Login'
 import { Budget } from './pages/Budget'
 import { Settings } from './pages/Settings'
@@ -18,13 +19,13 @@ export default function App() {
 
   if (!isConfigured) {
     return (
-      <main className="center">
-        <h1>Витрати</h1>
+      <main className="mx-auto max-w-[420px] px-4 py-8">
+        <h1 className="text-3xl font-bold">Витрати</h1>
         <p>Supabase ще не налаштовано. Скопіюйте <code>.env.example</code> у <code>.env.local</code> і заповніть ключі.</p>
       </main>
     )
   }
-  if (loading) return <main className="center">Завантаження…</main>
+  if (loading) return <AppSkeleton />
   return session ? <Shell session={session} /> : <Login />
 }
 
@@ -35,12 +36,16 @@ function Shell({ session }: { session: Session }) {
   const [budgets, setBudgets] = useState<BudgetRow[]>([])
   const [dataVersion, setDataVersion] = useState(0)
   const [error, setError] = useState('')
+  // Categories and budgets load once at start; pages show skeletons until both arrive.
+  const [catsLoaded, setCatsLoaded] = useState(false)
+  const [budgetsLoaded, setBudgetsLoaded] = useState(false)
+  const metaLoading = !catsLoaded || !budgetsLoaded
 
   const reloadCategories = useCallback(() => {
-    listCategories().then(setCategories).catch((e: Error) => setError(e.message))
+    listCategories().then(setCategories).catch((e: Error) => setError(e.message)).finally(() => setCatsLoaded(true))
   }, [])
   const reloadBudgets = useCallback(() => {
-    listBudgets().then(setBudgets).catch((e: Error) => setError(e.message))
+    listBudgets().then(setBudgets).catch((e: Error) => setError(e.message)).finally(() => setBudgetsLoaded(true))
   }, [])
   useEffect(() => { reloadCategories(); reloadBudgets() }, [reloadCategories, reloadBudgets])
 
@@ -59,16 +64,36 @@ function Shell({ session }: { session: Session }) {
   }, [])
 
   return (
-    <div className="app">
-      {error && <p className="error banner">{error}</p>}
-      {!online && <p className="offline-banner">Немає інтернету. Нові витрати збережуться на пристрої й надішлються, коли зв'язок повернеться.</p>}
-      <div className="content" key={tab}>
+    <div className="min-h-dvh">
+      {error && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">{error}</p>}
+      {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Нові витрати збережуться на пристрої й надішлються, коли зв'язок повернеться.</p>}
+      <div className={contentClass} key={tab}>
         {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} dataVersion={dataVersion} />}
         {tab === 'summary' && <Summary categories={categories} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
-        {tab === 'budget' && <Budget categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
-        {tab === 'settings' && <Settings session={session} categories={categories} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} />}
+        {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
+        {tab === 'settings' && <Settings session={session} categories={categories} metaLoading={metaLoading} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} />}
       </div>
       <TabBar tab={tab} onChange={setTab} />
+    </div>
+  )
+}
+
+// Tab switch fades the page (opacity only, so fixed children keep their position).
+const contentClass = 'mx-auto max-w-[640px] animate-fade-in pb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] lg:max-w-[840px] lg:pb-0 lg:pl-[200px]'
+
+/** Shown while the saved session is restored: the shape of the expenses screen. */
+function AppSkeleton() {
+  return (
+    <div className="min-h-dvh">
+      <div className={contentClass}>
+        <PageHeader>
+          <div className="flex flex-col items-center gap-2 py-1"><Skeleton className="h-4 w-28" /><Skeleton className="h-7 w-36" /></div>
+          <Skeleton className="h-11 w-full rounded-xl" />
+          <div className="flex gap-2">{[14, 20, 16, 18].map((w) => <Skeleton key={w} className="h-9 rounded-full" style={{ width: w * 4 }} />)}</div>
+        </PageHeader>
+        <ExpenseListSkeleton />
+      </div>
+      <div className="fixed inset-x-0 bottom-0 h-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] border-t border-line bg-surface lg:top-0 lg:right-auto lg:h-auto lg:w-[200px] lg:border-t-0 lg:border-r" />
     </div>
   )
 }
