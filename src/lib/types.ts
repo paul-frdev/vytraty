@@ -15,6 +15,7 @@ export interface Expense {
   period_end?: string | null // YYYY-MM-DD, inclusive; null = a single-day expense
   comment: string | null
   created_at: string
+  recurring_id?: string | null // added automatically from a recurring payment
   pending?: true // added offline, not yet on the server
 }
 
@@ -25,4 +26,19 @@ export interface Budget {
   category_id: string | null // null = overall monthly limit
   monthly_limit_kop: number
   warn_at_percent: number
+}
+
+export type Frequency = 'weekly' | 'monthly' | 'yearly'
+
+export interface RecurringPayment {
+  id: string
+  title: string
+  amount_kop: number
+  category_id: string | null
+  frequency: Frequency
+  start_date: string // YYYY-MM-DD, first charge; later ones are counted from it
+  occurrences: number // charges already recorded
+  next_due: string // YYYY-MM-DD
+  remind_days_before: number | null // null = no reminder
+  active: boolean
 }

@@ -14,9 +14,9 @@ import { CATEGORY_COLORS, categoryColor } from '../lib/palette'
 import { categorySchema, type CategoryForm } from '../lib/schemas'
 import type { Category } from '../lib/types'
 
-interface Props { session: Session; categories: Category[]; metaLoading: boolean; onChanged: () => void; onImported: () => void }
+interface Props { session: Session; categories: Category[]; metaLoading: boolean; onChanged: () => void; onImported: () => void; recurringCount: number | null; onOpenRecurring: () => void }
 
-export function Settings({ session, categories, metaLoading, onChanged, onImported }: Props) {
+export function Settings({ session, categories, metaLoading, onChanged, onImported, recurringCount, onOpenRecurring }: Props) {
   const [showAccount, setShowAccount] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -52,6 +52,19 @@ export function Settings({ session, categories, metaLoading, onChanged, onImport
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="text-[17px] font-semibold">{displayName(session.user)}</span>
             <span className="truncate text-[13px] text-muted">Особистий кабінет · {session.user.email}</span>
+          </span>
+          <span className="text-muted"><Icon name="right" size={18} /></span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenRecurring}
+          className="mt-3 flex w-full items-center gap-3 overflow-hidden rounded-2xl border border-line bg-surface p-3 text-left text-ink transition-colors active:bg-surface-2"
+        >
+          <span className="inline-flex size-11 flex-none items-center justify-center rounded-full bg-accent-soft text-accent"><Icon name="repeat" /></span>
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-[17px] font-semibold">Регулярні платежі</span>
+            <span className="truncate text-[13px] text-muted">{recurringCount ? `Активних: ${recurringCount} · підписки, оренда, комуналка` : 'Підписки, оренда, комуналка з нагадуваннями'}</span>
           </span>
           <span className="text-muted"><Icon name="right" size={18} /></span>
         </button>

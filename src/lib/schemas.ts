@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { parseAmount } from './money'
-import { today } from './dates'
+import { toIsoDate, today } from './dates'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const MAX_KOP = 999_999_999 // 9 digits on the keypad
@@ -20,19 +20,40 @@ export const expenseSchema = z
   })
 export type ExpenseForm = z.input<typeof expenseSchema>
 
-/** Budget limit in hryvnias, typed freely ("5000", "1 250,50"). */
-export const budgetSchema = z.object({
-  amount: z
+/** Amount in hryvnias, typed freely ("5000", "1 250,50"). */
+const hryvnias = (what: string) =>
+  z
     .string()
     .trim()
-    .min(1, 'Вкажіть ліміт.')
+    .min(1, `Вкажіть ${what}.`)
     .refine((s) => /^\d[\d\s]*([.,]\d{1,2})?$/.test(s), 'Лише число, до двох знаків після коми.')
-    .refine((s) => budgetKop(s) > 0, 'Ліміт має бути більше нуля.')
-    .refine((s) => budgetKop(s) <= MAX_KOP, 'Завеликий ліміт.'),
+    .refine((s) => budgetKop(s) > 0, 'Сума має бути більше нуля.')
+    .refine((s) => budgetKop(s) <= MAX_KOP, 'Завелика сума.')
+
+/** Budget limit in hryvnias. */
+export const budgetSchema = z.object({
+  amount: hryvnias('ліміт'),
   warnAt: z.number().int().min(1).max(100),
 })
 export type BudgetForm = z.infer<typeof budgetSchema>
 export const budgetKop = (s: string) => parseAmount(s.replace(/\s/g, '').replace('.', ','))
+
+/** Recurring payment (subscription, rent, utilities). `amount` is typed like a budget limit. */
+export const recurringSchema = z.object({
+  title: z.string().trim().min(1, 'Введіть назву.').max(80, 'Назва до 80 символів.'),
+  amount: hryvnias('суму'),
+  categoryId: z.string().nullable(),
+  frequency: z.enum(['weekly', 'monthly', 'yearly']),
+  date: z.string().regex(ISO_DATE, 'Вкажіть дату.').refine((d) => d >= yearAgo(), 'Дата не раніше ніж рік тому.'),
+  remind: z.enum(['none', '0', '1', '2', '3', '7']),
+})
+export type RecurringForm = z.infer<typeof recurringSchema>
+
+function yearAgo() {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() - 1)
+  return toIsoDate(d)
+}
 
 const email = z.string().trim().min(1, 'Введіть email.').pipe(z.email('Схоже, email написано з помилкою.'))
 const password = z.string().min(6, 'Пароль має містити щонайменше 6 символів.').max(72, 'Пароль до 72 символів.')

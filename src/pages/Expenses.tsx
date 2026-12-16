@@ -10,11 +10,12 @@ import type { YM } from '../lib/month'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { formatKop } from '../lib/money'
 import { useCountUp } from '../lib/motion'
-import type { Budget, Category, Expense } from '../lib/types'
+import type { Budget, Category, Expense, RecurringPayment } from '../lib/types'
+import { dueLabel, upcoming } from '../lib/recurring'
 
-interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; dataVersion: number }
+interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[]; onOpenRecurring: () => void; dataVersion: number }
 
-export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget, dataVersion }: Props) {
+export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null)
@@ -40,6 +41,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
   const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => e.category_id === c.id))
   const alerts = budgetAlerts(budgets, expenses, byId)
   const lastCategoryId = expenses[0]?.category_id ?? null
+  const soon = upcoming(recurring)
 
   return (
     <>
@@ -57,6 +59,16 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
           >
             <Icon name="warning" size={18} />
             <span>{alerts.map((a) => `${a.label}: ${a.pct}%`).join(' · ')}</span>
+          </button>
+        )}
+        {soon.length > 0 && (
+          <button
+            type="button"
+            onClick={onOpenRecurring}
+            className="flex min-h-10 animate-rise-in items-center gap-2 rounded-xl border border-accent/30 bg-accent-soft px-3 py-2 text-left text-[13px] text-ink"
+          >
+            <span className="text-accent"><Icon name="bell" size={18} /></span>
+            <span>Скоро: {soon.map((r) => `${r.title} ${formatKop(r.amount_kop)} ${dueLabel(r.next_due)}`).join(' · ')}</span>
           </button>
         )}
         <label className="flex h-11 items-center gap-2 rounded-xl bg-surface-2 px-3 text-muted">
@@ -95,6 +107,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="text-[15px] font-medium">{c?.name ?? 'Без категорії'}</span>
                         {e.pending && <span className="text-[13px] text-amber-700">Очікує інтернету</span>}
+                        {e.recurring_id && <span className="text-[13px] text-accent">Регулярний платіж</span>}
                         {(e.period_end || e.comment) && (
                           <span className="truncate text-[13px] text-muted">{[e.period_end && `За ${periodTitle(e.spent_on, e.period_end)}`, e.comment].filter(Boolean).join(' · ')}</span>
                         )}
