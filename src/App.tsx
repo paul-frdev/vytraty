@@ -1,11 +1,11 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
-import { listBudgets, listCategories } from './lib/api'
+import { listBudgets, listCategories, listRecurring, postDueRecurring } from './lib/api'
 import { currentYM, type YM } from './lib/month'
 import { flushPending } from './lib/offline'
 import { isConfigured } from './lib/supabase'
-import type { Budget as BudgetRow, Category } from './lib/types'
+import type { Budget as BudgetRow, Category, RecurringPayment } from './lib/types'
 import { useSession } from './lib/useSession'
 import { ExpenseListSkeleton, Expenses } from './pages/Expenses'
 import { PageHeader, Skeleton } from './components/ui'
@@ -13,6 +13,7 @@ import { Login } from './pages/Login'
 import { Budget } from './pages/Budget'
 import { Settings } from './pages/Settings'
 import { Summary } from './pages/Summary'
+import { Recurring } from './pages/Recurring'
 
 export default function App() {
   const { session, loading } = useSession()
@@ -30,7 +31,11 @@ export default function App() {
 }
 
 function Shell({ session }: { session: Session }) {
-  const [tab, setTab] = useState<Tab>('expenses')
+  // A tap on a reminder notification opens /?view=recurring.
+  const openedFromReminder = new URLSearchParams(window.location.search).get('view') === 'recurring'
+  const [tab, setTab] = useState<Tab>(openedFromReminder ? 'settings' : 'expenses')
+  const [showRecurring, setShowRecurring] = useState(openedFromReminder)
+  const [recurring, setRecurring] = useState<RecurringPayment[] | null>(null)
   const [ym, setYm] = useState<YM>(currentYM)
   const [categories, setCategories] = useState<Category[]>([])
   const [budgets, setBudgets] = useState<BudgetRow[]>([])
@@ -51,6 +56,22 @@ function Shell({ session }: { session: Session }) {
 
   const bump = () => setDataVersion((v) => v + 1)
 
+  const reloadRecurring = useCallback(() => {
+    listRecurring().then(setRecurring).catch(() => setRecurring([]))
+  }, [])
+  // Record recurring charges that are due (in case the daily server run has not happened yet), then load the list.
+  // Errors are ignored here: before migration 0005 the feature is simply absent.
+  useEffect(() => {
+    if (openedFromReminder) window.history.replaceState(null, '', window.location.pathname)
+    postDueRecurring()
+      .then((n) => { if (n > 0) setDataVersion((v) => v + 1) })
+      .catch(() => {})
+      .finally(reloadRecurring)
+  }, [reloadRecurring, openedFromReminder])
+
+  const changeTab = (t: Tab) => { setTab(t); setShowRecurring(false) }
+  const openRecurring = () => { setTab('settings'); setShowRecurring(true) }
+
   // Send expenses queued offline: on start and whenever the connection returns.
   const [online, setOnline] = useState(() => navigator.onLine)
   useEffect(() => {
@@ -67,13 +88,14 @@ function Shell({ session }: { session: Session }) {
     <div className="min-h-dvh">
       {error && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">{error}</p>}
       {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Нові витрати збережуться на пристрої й надішлються, коли зв'язок повернеться.</p>}
-      <div className={contentClass} key={tab}>
-        {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} dataVersion={dataVersion} />}
+      <div className={contentClass} key={showRecurring ? 'recurring' : tab}>
+        {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring ?? []} onOpenRecurring={openRecurring} dataVersion={dataVersion} />}
         {tab === 'summary' && <Summary categories={categories} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
-        {tab === 'settings' && <Settings session={session} categories={categories} metaLoading={metaLoading} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} />}
+        {tab === 'settings' && showRecurring && <Recurring categories={categories} recurring={recurring} onBack={() => setShowRecurring(false)} onChanged={reloadRecurring} onPosted={bump} />}
+        {tab === 'settings' && !showRecurring && <Settings session={session} categories={categories} metaLoading={metaLoading} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} recurringCount={recurring?.filter((r) => r.active).length ?? null} onOpenRecurring={openRecurring} />}
       </div>
-      <TabBar tab={tab} onChange={setTab} />
+      <TabBar tab={tab} onChange={changeTab} />
     </div>
   )
 }

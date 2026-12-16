@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Budget, Category, Expense, ExpenseInput } from './types'
+import type { Budget, Category, Expense, ExpenseInput, RecurringPayment } from './types'
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -22,7 +22,7 @@ export async function listExpenses(from: string, to: string): Promise<Expense[]>
   return check(
     await supabase
       .from('expenses')
-      .select('id, amount_kop, category_id, spent_on, period_end, comment, created_at')
+      .select('id, amount_kop, category_id, spent_on, period_end, comment, created_at, recurring_id')
       .gte('spent_on', from)
       .lt('spent_on', to)
       .order('spent_on', { ascending: false })
@@ -69,4 +69,45 @@ export async function createIngestToken(): Promise<string> {
 
 export async function revokeIngestToken(userId: string): Promise<void> {
   check(await supabase.from('ingest_tokens').delete().eq('user_id', userId))
+}
+
+const RECURRING_COLUMNS = 'id, title, amount_kop, category_id, frequency, start_date, occurrences, next_due, remind_days_before, active'
+
+export async function listRecurring(): Promise<RecurringPayment[]> {
+  return check(await supabase.from('recurring_payments').select(RECURRING_COLUMNS).order('next_due').order('title'))
+}
+
+export async function insertRecurring(row: Omit<RecurringPayment, 'id'>): Promise<void> {
+  check(await supabase.from('recurring_payments').insert(row))
+}
+
+/** `reminded_for` is cleared whenever the date or reminder changes, so the new date gets its own reminder. */
+export async function updateRecurring(id: string, patch: Partial<Omit<RecurringPayment, 'id'>> & { reminded_for?: null }): Promise<void> {
+  check(await supabase.from('recurring_payments').update(patch).eq('id', id))
+}
+
+export async function deleteRecurring(id: string): Promise<void> {
+  check(await supabase.from('recurring_payments').delete().eq('id', id))
+}
+
+/** Records every recurring charge that is due (today by Kyiv time or missed). Returns how many expenses were added. */
+export async function postDueRecurring(): Promise<number> {
+  return check(await supabase.rpc('post_due_recurring')) ?? 0
+}
+
+export async function savePushSubscription(sub: PushSubscriptionJSON): Promise<void> {
+  const row = { endpoint: sub.endpoint, p256dh: sub.keys?.p256dh, auth: sub.keys?.auth, user_agent: navigator.userAgent.slice(0, 200) }
+  check(await supabase.from('push_subscriptions').upsert(row, { onConflict: 'endpoint' }))
+}
+
+export async function deletePushSubscription(endpoint: string): Promise<void> {
+  check(await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint))
+}
+
+/** Asks the server to send a test notification to all of the user's devices. */
+export async function sendTestPush(): Promise<void> {
+  const { data } = await supabase.auth.getSession()
+  const res = await fetch('/api/reminders', { method: 'POST', headers: { authorization: `Bearer ${data.session?.access_token ?? ''}` } })
+  const body = (await res.json().catch(() => null)) as { error?: string } | null
+  if (!res.ok) throw new Error(body?.error ?? `Помилка сервера (${res.status}).`)
 }
