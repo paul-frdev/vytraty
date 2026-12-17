@@ -5,7 +5,7 @@ export function cn(...parts: (string | false | null | undefined)[]) {
   return twMerge(parts.filter(Boolean).join(' '))
 }
 
-export type ButtonVariant = 'primary' | 'big' | 'secondary' | 'link' | 'icon' | 'danger-icon' | 'google'
+export type ButtonVariant = 'primary' | 'big' | 'secondary' | 'link' | 'icon' | 'danger' | 'danger-icon' | 'google'
 
 const variants: Record<ButtonVariant, string> = {
   primary: 'min-h-11 px-4 rounded-xl bg-accent text-white font-semibold hover:enabled:bg-accent-hover',
@@ -13,6 +13,7 @@ const variants: Record<ButtonVariant, string> = {
   secondary: 'min-h-11 px-4 rounded-xl border border-line-strong bg-surface',
   link: 'min-h-11 px-1 text-muted',
   icon: 'size-11 flex-none rounded-xl text-muted inline-flex items-center justify-center',
+  danger: 'min-h-11 px-4 rounded-xl bg-danger text-white font-semibold disabled:opacity-50',
   'danger-icon': 'size-11 flex-none rounded-xl text-danger inline-flex items-center justify-center',
   google: 'min-h-[54px] w-full rounded-[14px] border border-line-strong bg-surface text-[17px] font-semibold flex items-center justify-center gap-2.5',
 }
