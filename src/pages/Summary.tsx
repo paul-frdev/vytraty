@@ -8,16 +8,9 @@ import { shiftYM, type YM } from '../lib/month'
 import { formatKop } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import { categoryColor } from '../lib/palette'
-import type { Category, Expense } from '../lib/types'
+import { byCategory, compareMonths, totalKop } from '../lib/stats'
+import type { Category } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
-
-const OTHER = '__none__'
-
-function byCategory(expenses: Expense[]): Map<string, number> {
-  const m = new Map<string, number>()
-  for (const e of expenses) m.set(e.category_id ?? OTHER, (m.get(e.category_id ?? OTHER) ?? 0) + e.amount_kop)
-  return m
-}
 
 interface Props { categories: Category[]; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number }
 
@@ -27,8 +20,8 @@ export function Summary({ categories, ym, onYmChange, reloadKey }: Props) {
   const prev = useMonthExpenses(prevYm, reloadKey)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
 
-  const total = cur.expenses.reduce((s, e) => s + e.amount_kop, 0)
-  const prevTotal = prev.expenses.reduce((s, e) => s + e.amount_kop, 0)
+  const total = totalKop(cur.expenses)
+  const prevTotal = totalKop(prev.expenses)
   const curBy = byCategory(cur.expenses)
   const prevBy = byCategory(prev.expenses)
 
@@ -39,8 +32,7 @@ export function Summary({ categories, ym, onYmChange, reloadKey }: Props) {
     })
     .sort((a, b) => b.value - a.value)
 
-  const diff = total - prevTotal
-  const diffPct = prevTotal > 0 ? Math.round((Math.abs(diff) / prevTotal) * 100) : null
+  const { diff, pct: diffPct } = compareMonths(total, prevTotal)
   const prevName = monthTitle(prevYm.y, prevYm.m).split(' ')[0].toLowerCase()
   const loading = cur.loading || prev.loading
   const shownTotal = useCountUp(total)

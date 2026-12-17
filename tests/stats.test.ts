@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import { budgetStatus, budgetWarnings, byCategory, compareMonths, NO_CATEGORY, plural, spentFor, totalKop } from '../src/lib/stats'
+import type { Budget } from '../src/lib/types'
+
+const e = (amount_kop: number, category_id: string | null) => ({ amount_kop, category_id })
+const budget = (id: string, category_id: string | null, limit: number, warn = 80): Budget => ({ id, category_id, monthly_limit_kop: limit, warn_at_percent: warn })
+
+const month = [e(10050, 'food'), e(4950, 'food'), e(20000, 'rent'), e(1000, null)]
+
+describe('підсумки місяця', () => {
+  it('сума в копійках без похибок', () => {
+    expect(totalKop(month)).toBe(36000)
+    expect(totalKop([])).toBe(0)
+    expect(totalKop([e(10, 'a'), e(20, 'a')])).toBe(30) // 0,10 + 0,20 = 0,30 рівно
+  })
+  it('розподіл за категоріями, без категорії окремо', () => {
+    expect(Object.fromEntries(byCategory(month))).toEqual({ food: 15000, rent: 20000, [NO_CATEGORY]: 1000 })
+  })
+})
+
+describe('порівняння з минулим місяцем', () => {
+  it('більше, менше, стільки ж', () => {
+    expect(compareMonths(15000, 10000)).toEqual({ diff: 5000, pct: 50 })
+    expect(compareMonths(7500, 10000)).toEqual({ diff: -2500, pct: 25 })
+    expect(compareMonths(10000, 10000)).toEqual({ diff: 0, pct: 0 })
+  })
+  it('без витрат минулого місяця відсотка немає', () => {
+    expect(compareMonths(5000, 0)).toEqual({ diff: 5000, pct: null })
+  })
+  it('відсоток округлюється до цілого', () => {
+    expect(compareMonths(10001, 30000).pct).toBe(67)
+  })
+})
+
+describe('бюджет', () => {
+  it('загальний ліміт рахує всі витрати, ліміт категорії лише свою', () => {
+    expect(spentFor(month, null)).toBe(36000)
+    expect(spentFor(month, 'food')).toBe(15000)
+    expect(spentFor(month, 'missing')).toBe(0)
+  })
+  it('рівні: норма, попередження, перевищено', () => {
+    const b = budget('1', null, 100000, 80)
+    expect(budgetStatus(50000, b)).toEqual({ pct: 50, level: 'ok', left: 50000 })
+    expect(budgetStatus(80000, b)).toEqual({ pct: 80, level: 'warn', left: 20000 })
+    expect(budgetStatus(100000, b)).toEqual({ pct: 100, level: 'over', left: 0 })
+    expect(budgetStatus(125000, b)).toEqual({ pct: 125, level: 'over', left: -25000 })
+  })
+  it('поріг попередження можна змінити', () => {
+    expect(budgetStatus(50000, budget('1', null, 100000, 50)).level).toBe('warn')
+    expect(budgetStatus(99000, budget('1', null, 100000, 100)).level).toBe('ok')
+  })
+  it('попередження лише для близьких до межі, найповніші першими', () => {
+    const budgets = [budget('all', null, 40000), budget('food', 'food', 10000), budget('rent', 'rent', 100000)]
+    const w = budgetWarnings(budgets, month)
+    expect(w.map((x) => [x.b.id, x.pct])).toEqual([['food', 150], ['all', 90]])
+  })
+})
+
+describe('plural', () => {
+  it.each([[1, 'день'], [2, 'дні'], [4, 'дні'], [5, 'днів'], [11, 'днів'], [12, 'днів'], [14, 'днів'], [21, 'день'], [22, 'дні'], [25, 'днів'], [111, 'днів']])('%i %s', (n, word) => {
+    expect(plural(n, 'день', 'дні', 'днів')).toBe(word)
+  })
+})

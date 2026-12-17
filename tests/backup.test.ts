@@ -1,0 +1,131 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const fake = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof import('./fakeSupabase').createFakeSupabase> }))
+vi.mock('../src/lib/supabase', async () => {
+  const { createFakeSupabase } = await import('./fakeSupabase')
+  fake.db = createFakeSupabase()
+  return { supabase: fake.db.client, isConfigured: true }
+})
+
+const { backupToCsv, fetchBackup, importRows, parseBackupJson, rowsFromBackup, rowsFromCsv } = await import('../src/lib/backup')
+const { parseCsv, toCsv } = await import('../src/lib/csv')
+type BackupFile = import('../src/lib/backup').BackupFile
+
+const cat = (id: string, name: string, sort_order: number) => ({ id, name, icon: null, color: '#0f766e', sort_order, archived: false })
+const exp = (id: string, spent_on: string, amount_kop: number, category_id: string | null, comment: string | null, period_end: string | null = null) =>
+  ({ id, spent_on, amount_kop, category_id, comment, period_end, created_at: `${spent_on}T10:00:00Z` })
+
+function sample(): BackupFile {
+  return {
+    app: 'vytraty', version: 1, exported_at: '2026-12-17T12:00:00Z',
+    categories: [cat('c-food', 'Їжа', 1), cat('c-home', 'Житло', 2)],
+    expenses: [
+      exp('e1', '2026-12-01', 125050, 'c-food', 'Сільпо; «акція», "знижка"'),
+      exp('e2', '2026-12-05', 1500000, 'c-home', 'Оренда\nгрудень', '2026-12-31'),
+      exp('e3', '2026-12-31', 99, null, null),
+    ],
+    budgets: [{ id: 'b1', category_id: null, monthly_limit_kop: 3000000, warn_at_percent: 80 }, { id: 'b2', category_id: 'c-food', monthly_limit_kop: 800000, warn_at_percent: 90 }],
+    recurring: [{ id: 'r1', title: 'Оренда', amount_kop: 1500000, category_id: 'c-home', frequency: 'monthly', start_date: '2026-11-05', occurrences: 2, next_due: '2027-01-05', remind_days_before: 2, active: true }],
+  }
+}
+
+beforeEach(() => { fake.db.reset() })
+
+describe('CSV: формат', () => {
+  it('лапки, крапка з комою, переноси рядків, BOM для Excel', () => {
+    const rows = [['a', 'b;c', 'd "e"', 'f\ng'], [1, 2.5, '', ',']]
+    const text = toCsv(rows)
+    expect(text.startsWith('\ufeff')).toBe(true)
+    expect(parseCsv(text)).toEqual(rows.map((r) => r.map(String)))
+  })
+  it('сам визначає роздільник «,» і пропускає порожні рядки', () => {
+    expect(parseCsv('a,b\r\n\r\n1,"2,5"\n')).toEqual([['a', 'b'], ['1', '2,5']])
+  })
+})
+
+describe('CSV: експорт і імпорт назад без втрат', () => {
+  it('усі поля витрати повертаються такими ж', () => {
+    const b = sample()
+    const csv = backupToCsv(b)
+    expect(csv.split('\r\n')[0]).toBe('\ufeffДата;Сума;Категорія;Коментар;Період до')
+    const { rows, errors } = rowsFromCsv(csv)
+    expect(errors).toEqual([])
+    expect(rows).toEqual(rowsFromBackup(b))
+    expect(rows[0]).toEqual({ spent_on: '2026-12-01', period_end: null, amount_kop: 125050, category: 'Їжа', comment: 'Сільпо; «акція», "знижка"' })
+    expect(rows[1].period_end).toBe('2026-12-31')
+    expect(rows[2]).toMatchObject({ amount_kop: 99, category: 'Інше', comment: null })
+  })
+
+  it('файл з Excel або банку: англійські заголовки, інший порядок, дд.мм.рррр', () => {
+    const { rows, errors } = rowsFromCsv('Comment,Amount,Date,Category\nКава,"45,00",03.12.2026,Їжа\n,1200,2026-12-04,\n')
+    expect(errors).toEqual([])
+    expect(rows).toEqual([
+      { spent_on: '2026-12-03', period_end: null, amount_kop: 4500, category: 'Їжа', comment: 'Кава' },
+      { spent_on: '2026-12-04', period_end: null, amount_kop: 120000, category: 'Інше', comment: null },
+    ])
+  })
+
+  it('без заголовка: порядок Дата;Сума;Категорія;Коментар', () => {
+    expect(rowsFromCsv('2026-12-01;10;Їжа;хліб').rows).toEqual([{ spent_on: '2026-12-01', period_end: null, amount_kop: 1000, category: 'Їжа', comment: 'хліб' }])
+  })
+
+  it('погані рядки пропускає з поясненням і номером рядка', () => {
+    const { rows, errors } = rowsFromCsv('Дата;Сума;Період до\nвчора;10;\n2026-12-01;-5;\n2026-12-10;5;2026-12-01\n2026-12-11;5;\n')
+    expect(rows).toHaveLength(1)
+    expect(errors).toEqual([
+      'Рядок 2: незрозуміла дата «вчора»',
+      'Рядок 3: незрозуміла сума «-5»',
+      'Рядок 4: кінець періоду раніше за початок',
+    ])
+    expect(rowsFromCsv('').errors).toEqual(['Файл порожній.'])
+  })
+})
+
+describe('JSON: резервна копія', () => {
+  it('приймає лише файл «Витрат»', () => {
+    expect(parseBackupJson(JSON.stringify(sample())).expenses).toHaveLength(3)
+    expect(() => parseBackupJson('{"app":"other","expenses":[],"categories":[]}')).toThrow('Це не файл резервної копії')
+    expect(() => parseBackupJson('not json')).toThrow()
+  })
+
+  it('експорт → імпорт у порожній акаунт відновлює витрати, категорії, бюджети й регулярні платежі', async () => {
+    const file = parseBackupJson(JSON.stringify(sample()))
+    const res = await importRows(rowsFromBackup(file), file)
+    expect(res).toEqual({ added: 3, skipped: 0, newCategories: 3, recurring: 1, errors: [] })
+
+    const back = await fetchBackup()
+    const names = new Map(back.categories.map((c) => [c.id, c.name]))
+    expect(back.categories.map((c) => c.name).sort()).toEqual(['Житло', 'Інше', 'Їжа'].sort())
+    expect(back.expenses.map((e) => [e.spent_on, e.amount_kop, names.get(e.category_id!), e.comment, e.period_end])).toEqual([
+      ['2026-12-01', 125050, 'Їжа', 'Сільпо; «акція», "знижка"', null],
+      ['2026-12-05', 1500000, 'Житло', 'Оренда\nгрудень', '2026-12-31'],
+      ['2026-12-31', 99, 'Інше', null, null],
+    ])
+    expect(back.budgets.map((b) => [b.category_id && names.get(b.category_id), b.monthly_limit_kop, b.warn_at_percent])).toEqual([[null, 3000000, 80], ['Їжа', 800000, 90]])
+    expect(back.recurring).toHaveLength(1)
+    expect(back.recurring![0]).toMatchObject({ title: 'Оренда', occurrences: 2, next_due: '2027-01-05' })
+    expect(names.get(back.recurring![0].category_id!)).toBe('Житло')
+  })
+
+  it('повторний імпорт того ж файлу нічого не дублює', async () => {
+    const file = sample()
+    await importRows(rowsFromBackup(file), file)
+    const again = await importRows(rowsFromBackup(file), file)
+    expect(again).toEqual({ added: 0, skipped: 3, newCategories: 0, recurring: 0, errors: [] })
+    expect(fake.db.tables.expenses).toHaveLength(3)
+    expect(fake.db.tables.budgets).toHaveLength(2)
+    expect(fake.db.tables.recurring_payments).toHaveLength(1)
+  })
+
+  it('старі копії без регулярних платежів теж імпортуються', async () => {
+    const { recurring: _, ...old } = sample()
+    expect((await importRows(rowsFromBackup(old), old)).recurring).toBe(0)
+  })
+
+  it('категорії зіставляються без урахування регістру', async () => {
+    fake.db.tables.categories = [cat('mine', 'їжа', 1)]
+    const res = await importRows(rowsFromCsv('Дата;Сума;Категорія\n2026-12-01;10;ЇЖА').rows)
+    expect(res.newCategories).toBe(0)
+    expect(fake.db.tables.expenses[0].category_id).toBe('mine')
+  })
+})

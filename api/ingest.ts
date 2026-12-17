@@ -11,7 +11,7 @@ const UAH = /₴|uah|грн/i
 const OTHER_CURRENCY = /[$€£zł]|usd|eur|gbp|pln/i
 
 /** Parses "₴1 234,56", "UAH 1,234.56", "1234.5", 99 → kopiyky. Returns null if there is no positive amount. */
-function parseAmountKop(raw: unknown): number | null {
+export function parseAmountKop(raw: unknown): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? Math.round(raw * 100) : null
   if (typeof raw !== 'string') return null
   let s = raw.replace(/[^\d.,-]/g, '')
@@ -48,7 +48,7 @@ const CATEGORY_HINTS: [RegExp, string][] = [
   [/home|furnish|rent|hardware|житл|дім|меблі/i, 'Житло'],
 ]
 
-function categoryHint(raw: string): string | null {
+export function categoryHint(raw: string): string | null {
   for (const [re, name] of CATEGORY_HINTS) if (re.test(raw)) return name
   return null
 }
