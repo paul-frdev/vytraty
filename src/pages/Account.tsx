@@ -7,6 +7,8 @@ import { Button, Card, ErrorText, FieldError, Input, PageBody, PageHeader, PageT
 import { rowClass } from '../components/styles'
 import { nameSchema, passwordSchema, type NameForm, type PasswordForm } from '../lib/schemas'
 import { supabase } from '../lib/supabase'
+import { DELETE_WORD, deleteAccount, deleteConfirmed } from '../lib/account'
+import { backupToCsv, download, fetchBackup } from '../lib/backup'
 
 export function displayName(user: User): string {
   const m = user.user_metadata ?? {}
@@ -146,7 +148,71 @@ export function Account({ session, onBack }: { session: Session; onBack: () => v
           <Button variant="secondary" onClick={() => supabase.auth.signOut()}>Вийти</Button>
           <Button variant="link" className="text-[13px]" onClick={() => supabase.auth.signOut({ scope: 'global' })}>Вийти на всіх пристроях</Button>
         </Card>
+
+        <SectionTitle>Видалення акаунта</SectionTitle>
+        <DeleteAccount count={count} />
       </PageBody>
     </>
+  )
+}
+
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date())
+
+function DeleteAccount({ count }: { count: number | null }) {
+  const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function saveCopy(kind: 'json' | 'csv') {
+    setError('')
+    try {
+      const b = await fetchBackup()
+      if (kind === 'json') download(`vytraty-${today()}.json`, JSON.stringify(b, null, 2), 'application/json')
+      else download(`vytraty-${today()}.csv`, backupToCsv(b), 'text/csv;charset=utf-8')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не вдалося завантажити копію.')
+    }
+  }
+
+  async function confirm() {
+    if (!deleteConfirmed(typed)) return
+    setBusy(true); setError('')
+    const err = await deleteAccount()
+    // On success the app signs out and this screen disappears.
+    if (err) { setBusy(false); setError(err) }
+  }
+
+  if (!open) {
+    return (
+      <Card padded>
+        <p className="m-0 text-[13px] text-muted">Акаунт і всі дані буде видалено назавжди: витрати, категорії, бюджети, регулярні платежі, ключ Apple Pay.</p>
+        <Button variant="secondary" className="text-danger" onClick={() => setOpen(true)}>Видалити акаунт…</Button>
+      </Card>
+    )
+  }
+
+  return (
+    <Card padded>
+      <p className="m-0 text-[15px] font-semibold text-danger">Видалити акаунт назавжди?</p>
+      <p className="m-0 text-[13px] text-muted">
+        Буде видалено {count ? `${count} записів і ` : ''}усі ваші дані. Відновити їх буде неможливо, якщо немає резервної копії.
+        Автоматизація Apple Pay на iPhone перестане працювати.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[13px] text-muted">Спершу збережіть копію:</span>
+        <Button variant="link" className="text-[13px] text-accent" disabled={busy} onClick={() => saveCopy('json')}>JSON</Button>
+        <Button variant="link" className="text-[13px] text-accent" disabled={busy} onClick={() => saveCopy('csv')}>CSV</Button>
+      </div>
+      <label className="flex flex-col gap-1 text-[13px] text-muted">
+        Щоб підтвердити, введіть «{DELETE_WORD}»
+        <Input value={typed} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy} onChange={(e) => setTyped(e.target.value)} />
+      </label>
+      <ErrorText>{error}</ErrorText>
+      <div className="flex flex-row gap-2">
+        <Button variant="danger" disabled={busy || !deleteConfirmed(typed)} onClick={confirm}>{busy ? 'Видаляємо…' : 'Видалити назавжди'}</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => { setOpen(false); setTyped(''); setError('') }}>Скасувати</Button>
+      </div>
+    </Card>
   )
 }
