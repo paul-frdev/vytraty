@@ -16,7 +16,8 @@ export interface Expense {
   comment: string | null
   created_at: string
   recurring_id?: string | null // added automatically from a recurring payment
-  pending?: true // added offline, not yet on the server
+  pending?: true // changed offline, not yet on the server
+  pendingError?: string // the server refused the offline change; the person can edit or delete it
 }
 
 export type ExpenseInput = Pick<Expense, 'amount_kop' | 'category_id' | 'spent_on' | 'period_end' | 'comment'>

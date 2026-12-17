@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
 import { listBudgets, listCategories, listRecurring, postDueRecurring } from './lib/api'
 import { currentYM, type YM } from './lib/month'
-import { flushPending } from './lib/offline'
+import { flushPending, isNetworkError, onPendingChange, onSynced, refusedCount } from './lib/offline'
+import { readCache, writeCache } from './lib/cache'
 import { isConfigured } from './lib/supabase'
 import type { Budget as BudgetRow, Category, RecurringPayment } from './lib/types'
 import { useSession } from './lib/useSession'
@@ -35,29 +36,34 @@ function Shell({ session }: { session: Session }) {
   const openedFromReminder = new URLSearchParams(window.location.search).get('view') === 'recurring'
   const [tab, setTab] = useState<Tab>(openedFromReminder ? 'settings' : 'expenses')
   const [showRecurring, setShowRecurring] = useState(openedFromReminder)
-  const [recurring, setRecurring] = useState<RecurringPayment[] | null>(null)
+  const [recurring, setRecurring] = useState<RecurringPayment[] | null>(() => readCache<RecurringPayment[]>('recurring') ?? null)
   const [ym, setYm] = useState<YM>(currentYM)
-  const [categories, setCategories] = useState<Category[]>([])
-  const [budgets, setBudgets] = useState<BudgetRow[]>([])
+  // The copies saved on the device are shown at once (and offline) until fresh data arrives.
+  const [categories, setCategories] = useState<Category[]>(() => readCache<Category[]>('categories') ?? [])
+  const [budgets, setBudgets] = useState<BudgetRow[]>(() => readCache<BudgetRow[]>('budgets') ?? [])
   const [dataVersion, setDataVersion] = useState(0)
   const [error, setError] = useState('')
   // Categories and budgets load once at start; pages show skeletons until both arrive.
-  const [catsLoaded, setCatsLoaded] = useState(false)
-  const [budgetsLoaded, setBudgetsLoaded] = useState(false)
+  const [catsLoaded, setCatsLoaded] = useState(() => readCache('categories') !== undefined)
+  const [budgetsLoaded, setBudgetsLoaded] = useState(() => readCache('budgets') !== undefined)
   const metaLoading = !catsLoaded || !budgetsLoaded
 
+  // Network failures are expected offline (the banner says so); only other errors are shown.
+  const showError = useCallback((e: unknown) => { if (!isNetworkError(e)) setError((e as Error).message) }, [])
   const reloadCategories = useCallback(() => {
-    listCategories().then(setCategories).catch((e: Error) => setError(e.message)).finally(() => setCatsLoaded(true))
-  }, [])
+    listCategories().then((c) => { setCategories(c); writeCache('categories', c) }).catch(showError).finally(() => setCatsLoaded(true))
+  }, [showError])
   const reloadBudgets = useCallback(() => {
-    listBudgets().then(setBudgets).catch((e: Error) => setError(e.message)).finally(() => setBudgetsLoaded(true))
-  }, [])
+    listBudgets().then((b) => { setBudgets(b); writeCache('budgets', b) }).catch(showError).finally(() => setBudgetsLoaded(true))
+  }, [showError])
   useEffect(() => { reloadCategories(); reloadBudgets() }, [reloadCategories, reloadBudgets])
 
   const bump = () => setDataVersion((v) => v + 1)
 
   const reloadRecurring = useCallback(() => {
-    listRecurring().then(setRecurring).catch(() => setRecurring([]))
+    listRecurring()
+      .then((r) => { setRecurring(r); writeCache('recurring', r) })
+      .catch((e: unknown) => setRecurring((cur) => (isNetworkError(e) && cur ? cur : [])))
   }, [])
   // Record recurring charges that are due (in case the daily server run has not happened yet), then load the list.
   // Errors are ignored here: before migration 0005 the feature is simply absent.
@@ -75,19 +81,25 @@ function Shell({ session }: { session: Session }) {
   // Send expenses queued offline: on start and whenever the connection returns.
   const [online, setOnline] = useState(() => navigator.onLine)
   useEffect(() => {
-    const sync = () => { flushPending().then((n) => { if (n > 0) setDataVersion((v) => v + 1) }).catch((e: Error) => setError(e.message)) }
+    const sync = () => { flushPending().catch(showError) }
     const up = () => { setOnline(true); sync() }
     const down = () => setOnline(false)
     sync()
     window.addEventListener('online', up)
     window.addEventListener('offline', down)
     return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
-  }, [])
+  }, [showError])
+
+  // Reload after queued changes reach the server; count the ones it refused for the banner.
+  const [refused, setRefused] = useState(refusedCount)
+  useEffect(() => onSynced(() => setDataVersion((v) => v + 1)), [])
+  useEffect(() => onPendingChange(() => setRefused(refusedCount())), [])
 
   return (
     <div className="min-h-dvh">
       {error && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">{error}</p>}
-      {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Нові витрати збережуться на пристрої й надішлються, коли зв'язок повернеться.</p>}
+      {refused > 0 && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">Сервер не прийняв зміни ({refused}). Вони позначені в списку витрат: відкрийте, щоб виправити або видалити.</p>}
+      {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Показано дані, збережені на пристрої. Зміни надішлються, коли зв'язок повернеться.</p>}
       <div className={contentClass} key={showRecurring ? 'recurring' : tab}>
         {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring ?? []} onOpenRecurring={openRecurring} dataVersion={dataVersion} />}
         {tab === 'summary' && <Summary categories={categories} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}

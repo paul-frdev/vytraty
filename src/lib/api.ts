@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Budget, Category, Expense, ExpenseInput, RecurringPayment } from './types'
+import type { Budget, Category, Expense, RecurringPayment } from './types'
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -28,14 +28,6 @@ export async function listExpenses(from: string, to: string): Promise<Expense[]>
       .order('spent_on', { ascending: false })
       .order('created_at', { ascending: false }),
   )
-}
-
-export async function updateExpense(id: string, input: ExpenseInput): Promise<void> {
-  check(await supabase.from('expenses').update(input).eq('id', id))
-}
-
-export async function deleteExpense(id: string): Promise<void> {
-  check(await supabase.from('expenses').delete().eq('id', id))
 }
 
 export async function listBudgets(): Promise<Budget[]> {
@@ -71,7 +63,7 @@ export async function revokeIngestToken(userId: string): Promise<void> {
   check(await supabase.from('ingest_tokens').delete().eq('user_id', userId))
 }
 
-const RECURRING_COLUMNS = 'id, title, amount_kop, category_id, frequency, start_date, occurrences, next_due, remind_days_before, active'
+export const RECURRING_COLUMNS = 'id, title, amount_kop, category_id, frequency, start_date, occurrences, next_due, remind_days_before, active'
 
 export async function listRecurring(): Promise<RecurringPayment[]> {
   return check(await supabase.from('recurring_payments').select(RECURRING_COLUMNS).order('next_due').order('title'))

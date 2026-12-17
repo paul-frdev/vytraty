@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { ExpenseSheet } from '../components/ExpenseSheet'
 import { Icon } from '../components/Icon'
 import { MonthSwitcher } from '../components/MonthSwitcher'
-import { Card, Chip, ErrorText, Loading, PageBody, PageHeader, Skeleton } from '../components/ui'
+import { Card, Chip, ErrorText, Loading, PageBody, PageHeader, Skeleton, Toast } from '../components/ui'
 import { cn, overTone, warnTone } from '../components/styles'
 import { dayTitle, periodTitle } from '../lib/dates'
 import type { YM } from '../lib/month'
@@ -12,6 +12,7 @@ import { formatKop } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import type { Budget, Category, Expense, RecurringPayment } from '../lib/types'
 import { dueLabel, upcoming } from '../lib/recurring'
+import { restoreExpense } from '../lib/offline'
 
 interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[]; onOpenRecurring: () => void; dataVersion: number }
 
@@ -19,6 +20,26 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null)
+  const [deleted, setDeleted] = useState<Expense | null>(null)
+  const [undoError, setUndoError] = useState('')
+  // «Повернути» stays for a few seconds after a delete.
+  useEffect(() => {
+    if (!deleted) return
+    const t = setTimeout(() => setDeleted(null), 6000)
+    return () => clearTimeout(t)
+  }, [deleted])
+
+  async function undoDelete() {
+    if (!deleted) return
+    const e = deleted
+    setDeleted(null)
+    try {
+      await restoreExpense(e)
+      onSaved()
+    } catch (err) {
+      setUndoError((err as Error).message)
+    }
+  }
   const { expenses, loading, error } = useMonthExpenses(ym, dataVersion)
 
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
@@ -85,7 +106,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
 
       {loading && expenses.length === 0 ? <ExpenseListSkeleton /> : (
         <PageBody>
-          <ErrorText>{error}</ErrorText>
+          <ErrorText>{error || undoError}</ErrorText>
           {days.length === 0 && (
             <p className="px-4 py-8 text-center text-muted">{expenses.length ? 'Нічого не знайдено.' : 'Цього місяця витрат ще немає. Натисніть «+», щоб додати першу.'}</p>
           )}
@@ -99,14 +120,15 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
                     <button
                       key={e.id}
                       type="button"
-                      disabled={e.pending}
                       onClick={() => setSheet({ expense: e })}
-                      className="flex w-full items-center gap-3 border-b border-line px-3.5 py-3 text-left transition-colors last:border-b-0 active:enabled:bg-surface-2 disabled:opacity-100"
+                      className="flex w-full items-center gap-3 border-b border-line px-3.5 py-3 text-left transition-colors last:border-b-0 active:bg-surface-2"
                     >
                       <CategoryBadge category={c} />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="text-[15px] font-medium">{c?.name ?? 'Без категорії'}</span>
-                        {e.pending && <span className="text-[13px] text-amber-700">Очікує інтернету</span>}
+                        {e.pendingError
+                          ? <span className="text-[13px] text-danger">Не надіслано: {e.pendingError}</span>
+                          : e.pending && <span className="text-[13px] text-amber-700">Очікує інтернету</span>}
                         {e.recurring_id && <span className="text-[13px] text-accent">Регулярний платіж</span>}
                         {(e.period_end || e.comment) && (
                           <span className="truncate text-[13px] text-muted">{[e.period_end && `За ${periodTitle(e.spent_on, e.period_end)}`, e.comment].filter(Boolean).join(' · ')}</span>
@@ -131,6 +153,10 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
         <Icon name="plus" size={28} />
       </button>
 
+      {deleted && (
+        <Toast key={deleted.id} action="Повернути" onAction={undoDelete}>Витрату {formatKop(deleted.amount_kop)} видалено</Toast>
+      )}
+
       {sheet && (
         <ExpenseSheet
           categories={categories}
@@ -138,6 +164,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
           lastCategoryId={lastCategoryId}
           onClose={() => setSheet(null)}
           onSaved={() => { setSheet(null); onSaved() }}
+          onDeleted={(e) => { setSheet(null); setUndoError(''); setDeleted(e); onSaved() }}
         />
       )}
     </>

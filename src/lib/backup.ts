@@ -1,8 +1,9 @@
+import { RECURRING_COLUMNS } from './api'
 import { supabase } from './supabase'
 import { parseCsv, toCsv } from './csv'
 import { parseDate, parseMoney } from './parse'
 import { CATEGORY_COLORS } from './palette'
-import type { Budget, Category, Expense } from './types'
+import type { Budget, Category, Expense, RecurringPayment } from './types'
 
 export interface BackupFile {
   app: 'vytraty'
@@ -11,6 +12,7 @@ export interface BackupFile {
   categories: Category[]
   expenses: Expense[]
   budgets: Budget[]
+  recurring?: RecurringPayment[] // since Dec 2026; older files have none
 }
 
 async function all<T>(table: string, columns: string): Promise<T[]> {
@@ -25,13 +27,15 @@ async function all<T>(table: string, columns: string): Promise<T[]> {
 }
 
 export async function fetchBackup(): Promise<BackupFile> {
-  const [categories, expenses, budgets] = await Promise.all([
+  const [categories, expenses, budgets, recurring] = await Promise.all([
     all<Category>('categories', 'id, name, icon, color, sort_order, archived'),
     all<Expense>('expenses', 'id, amount_kop, category_id, spent_on, period_end, comment, created_at'),
     all<Budget>('budgets', 'id, category_id, monthly_limit_kop, warn_at_percent'),
+    // Missing before migration 0005: the backup then simply has no recurring payments.
+    all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS).catch(() => [] as RecurringPayment[]),
   ])
   expenses.sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at))
-  return { app: 'vytraty', version: 1, exported_at: new Date().toISOString(), categories, expenses, budgets }
+  return { app: 'vytraty', version: 1, exported_at: new Date().toISOString(), categories, expenses, budgets, recurring }
 }
 
 export function backupToCsv(b: BackupFile): string {
@@ -55,7 +59,7 @@ export function download(filename: string, content: string, type: string) {
 /* ---------- Import ---------- */
 
 interface ImportRow { spent_on: string; period_end: string | null; amount_kop: number; category: string; comment: string | null }
-export interface ImportResult { added: number; skipped: number; newCategories: number; errors: string[] }
+export interface ImportResult { added: number; skipped: number; newCategories: number; recurring: number; errors: string[] }
 
 export function rowsFromCsv(text: string): { rows: ImportRow[]; errors: string[] } {
   const table = parseCsv(text)
@@ -114,7 +118,9 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
   const existing = new Set(current.expenses.map((e) => key({ ...e, category: names.get(e.category_id ?? '') ?? 'Інше' })))
 
   let newCategories = 0
-  const needed = [...new Set(rows.map((r) => r.category))].filter((n) => !catByName.has(n.toLowerCase()))
+  // Categories used by recurring payments in the file are created too, even if no expense uses them.
+  const recurringCats = (budgetsFrom?.recurring ?? []).map((r) => budgetsFrom!.categories.find((c) => c.id === r.category_id)?.name).filter((n): n is string => !!n)
+  const needed = [...new Set([...rows.map((r) => r.category), ...recurringCats])].filter((n) => !catByName.has(n.toLowerCase()))
   let order = Math.max(0, ...current.categories.map((c) => c.sort_order))
   for (const name of needed) {
     const src = budgetsFrom?.categories.find((c) => c.name.toLowerCase() === name.toLowerCase())
@@ -153,5 +159,26 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
     }
   }
 
-  return { added: toInsert.length, skipped, newCategories, errors: [] }
+  // Recurring payments from a JSON backup: skip ones that already exist (same name, amount, frequency and start).
+  // Their progress (next charge date) is kept, so charges already in the file are not added a second time.
+  let recurring = 0
+  if (budgetsFrom?.recurring?.length) {
+    const srcNames = new Map(budgetsFrom.categories.map((c) => [c.id, c.name.toLowerCase()]))
+    const have = await all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS)
+    const sameKey = (r: RecurringPayment) => [r.title.trim().toLowerCase(), r.amount_kop, r.frequency, r.start_date].join('|')
+    const existingKeys = new Set(have.map(sameKey))
+    for (const r of budgetsFrom.recurring) {
+      if (existingKeys.has(sameKey(r))) continue
+      existingKeys.add(sameKey(r))
+      const categoryId = r.category_id ? catByName.get(srcNames.get(r.category_id) ?? '')?.id ?? null : null
+      const { error } = await supabase.from('recurring_payments').insert({
+        title: r.title, amount_kop: r.amount_kop, category_id: categoryId, frequency: r.frequency, start_date: r.start_date,
+        occurrences: r.occurrences, next_due: r.next_due, remind_days_before: r.remind_days_before, active: r.active,
+      })
+      if (error) throw new Error(error.message)
+      recurring++
+    }
+  }
+
+  return { added: toInsert.length, skipped, newCategories, recurring, errors: [] }
 }
