@@ -1,8 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
-import { deleteExpense, updateExpense } from '../lib/api'
-import { addExpense } from '../lib/offline'
+import { addExpense, deleteExpense, updateExpense } from '../lib/offline'
 import { monthEnd, monthStart, today } from '../lib/dates'
 import { kopToInput, parseAmount } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
@@ -19,6 +18,7 @@ interface Props {
   lastCategoryId?: string | null
   onClose: () => void
   onSaved: () => void
+  onDeleted: (expense: Expense) => void // the page offers «Повернути»
 }
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'del']
@@ -36,7 +36,7 @@ function nextAmount(a: string, k: string) {
 const dateBox = 'flex h-11 items-center gap-1.5 rounded-xl border border-line-strong px-2.5 text-muted has-aria-invalid:border-danger'
 const dateInput = 'border-0 bg-transparent text-sm text-ink outline-none'
 
-export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onSaved }: Props) {
+export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onSaved, onDeleted }: Props) {
   const active = categories.filter((c) => !c.archived || c.id === expense?.category_id)
   const { closing, dismiss } = useSheetDismiss()
   const close = () => dismiss(onClose)
@@ -83,7 +83,7 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   async function save(v: ExpenseForm) {
     const input = { amount_kop: parseAmount(v.amount), category_id: v.categoryId ?? active[0]?.id ?? null, spent_on: v.date, period_end: v.periodEnd, comment: v.comment.trim() || null }
     try {
-      if (expense) await updateExpense(expense.id, input)
+      if (expense) await updateExpense(expense, input)
       else await addExpense(input)
       dismiss(onSaved)
     } catch (e) {
@@ -93,10 +93,9 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
 
   async function remove() {
     if (!expense || isSubmitting) return
-    if (!window.confirm('Видалити цю витрату?')) return
     try {
-      await deleteExpense(expense.id)
-      dismiss(onSaved)
+      await deleteExpense(expense)
+      dismiss(() => onDeleted(expense))
     } catch (e) {
       setError('root', { message: (e as Error).message })
     }
@@ -186,6 +185,7 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
         ))}
       </div>
 
+      {expense?.pendingError && !errors.root && <ErrorText>Сервер не прийняв цю зміну: {expense.pendingError}. Виправте й збережіть ще раз або видаліть.</ErrorText>}
       <ErrorText>{errors.root?.message}</ErrorText>
       <Button type="submit" variant="big" disabled={!isValid || isSubmitting}>
         {isSubmitting ? 'Зберігаю…' : 'Зберегти'}

@@ -121,3 +121,16 @@ export function SheetHead({ title, onCancel, action }: { title: string; onCancel
   )
 }
 
+
+/** Short message above the tab bar with one action, e.g. «Повернути» after a delete. */
+export function Toast({ children, action, onAction }: { children: ReactNode; action: string; onAction: () => void }) {
+  return (
+    <div
+      role="status"
+      className="fixed inset-x-4 bottom-[calc(var(--tabbar-h)+96px+env(safe-area-inset-bottom))] z-[5] mx-auto flex max-w-[420px] animate-rise-in items-center gap-3 rounded-2xl bg-ink py-2 pr-2 pl-4 text-sm text-surface shadow-lg lg:bottom-6 lg:left-[200px]"
+    >
+      <span className="flex-1">{children}</span>
+      <button type="button" onClick={onAction} className="press min-h-10 rounded-xl px-3 font-semibold text-accent-soft underline-offset-2 hover:underline">{action}</button>
+    </div>
+  )
+}

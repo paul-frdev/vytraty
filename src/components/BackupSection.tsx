@@ -49,6 +49,7 @@ export function BackupSection({ onImported }: { onImported: () => void }) {
       const parts = [`Додано витрат: ${result.added}`]
       if (result.skipped) parts.push(`вже були: ${result.skipped}`)
       if (result.newCategories) parts.push(`нових категорій: ${result.newCategories}`)
+      if (result.recurring) parts.push(`регулярних платежів: ${result.recurring}`)
       if (rowErrors.length) parts.push(`не прочитано рядків: ${rowErrors.length} (${rowErrors.slice(0, 3).join('; ')}${rowErrors.length > 3 ? '…' : ''})`)
       setMessage(parts.join(', ') + '.')
       onImported()
@@ -61,7 +62,7 @@ export function BackupSection({ onImported }: { onImported: () => void }) {
 
   return (
     <Card padded>
-      <p className="m-0 text-[13px] text-muted">JSON зберігає все (витрати, категорії, бюджети) і підходить для відновлення. CSV відкривається в Excel чи Google Таблицях. Імпорт приймає обидва формати й не дублює витрати, які вже є.</p>
+      <p className="m-0 text-[13px] text-muted">JSON зберігає все (витрати, категорії, бюджети, регулярні платежі) і підходить для відновлення. CSV відкривається в Excel чи Google Таблицях. Імпорт приймає обидва формати й не дублює витрати, які вже є.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={busy} onClick={() => exportAs('json')}>Експорт JSON</Button>
         <Button variant="secondary" disabled={busy} onClick={() => exportAs('csv')}>Експорт CSV</Button>

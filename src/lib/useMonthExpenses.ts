@@ -1,17 +1,27 @@
 import { useEffect, useMemo, useState } from 'react'
 import { listExpenses } from './api'
+import { readCache, writeCache } from './cache'
 import { monthRange } from './dates'
 import type { YM } from './month'
-import { onPendingChange, pendingAsExpenses } from './offline'
+import { isNetworkError, onPendingChange, withPending } from './offline'
 import type { Expense } from './types'
 
-/** Loads one month of expenses; bump `reloadKey` to refetch. */
+const cacheKey = ({ y, m }: YM) => `month.${y}-${String(m + 1).padStart(2, '0')}`
+
+/**
+ * Loads one month of expenses; bump `reloadKey` to refetch.
+ * The last copy saved on the device is shown at once and while offline.
+ */
 export function useMonthExpenses(ym: YM, reloadKey = 0) {
-  const [expenses, setExpenses] = useState<Expense[]>([])
-  const [loadedKey, setLoadedKey] = useState('')
-  const [error, setError] = useState('')
+  const monthKey = cacheKey(ym)
+  const [state, setState] = useState<{ month: string; rows: Expense[] | undefined; loaded: string; error: string }>(
+    () => ({ month: monthKey, rows: readCache<Expense[]>(monthKey), loaded: '', error: '' }),
+  )
   const [pendingTick, setPendingTick] = useState(0)
-  const key = `${ym.y}-${ym.m}-${reloadKey}`
+  const key = `${monthKey}-${reloadKey}`
+
+  // Switching month: show that month's saved copy right away (render-time reset, no flash of the old month).
+  if (state.month !== monthKey) setState({ month: monthKey, rows: readCache<Expense[]>(monthKey), loaded: '', error: '' })
 
   useEffect(() => onPendingChange(() => setPendingTick((t) => t + 1)), [])
 
@@ -19,20 +29,26 @@ export function useMonthExpenses(ym: YM, reloadKey = 0) {
     let cancelled = false
     const [from, to] = monthRange(ym.y, ym.m)
     listExpenses(from, to)
-      .then((rows) => { if (!cancelled) { setExpenses(rows); setError('') } })
-      .catch((e: Error) => { if (!cancelled) { setExpenses([]); setError(e.message) } })
-      .finally(() => { if (!cancelled) setLoadedKey(key) })
+      .then((rows) => {
+        writeCache(monthKey, rows)
+        if (!cancelled) setState({ month: monthKey, rows, loaded: key, error: '' })
+      })
+      .catch((e: Error) => {
+        if (cancelled) return
+        // Offline: keep the saved copy without an error (the app already shows the offline banner).
+        const offline = isNetworkError(e)
+        setState((s) => ({ ...s, rows: s.rows ?? (offline ? [] : undefined), loaded: key, error: offline ? '' : e.message }))
+      })
     return () => { cancelled = true }
-  }, [ym.y, ym.m, key])
+  }, [ym.y, ym.m, monthKey, key])
 
-  // Queued offline expenses count too, shown first.
-  const merged = useMemo(() => {
+  const server = state.month === monthKey ? state.rows : undefined
+  const expenses = useMemo(() => {
     void pendingTick
     const [from, to] = monthRange(ym.y, ym.m)
-    const pending = pendingAsExpenses(from, to).filter((p) => !expenses.some((e) => e.id === p.id))
-    if (pending.length === 0) return expenses
-    return [...pending, ...expenses].sort((a, b) => b.spent_on.localeCompare(a.spent_on) || b.created_at.localeCompare(a.created_at))
-  }, [expenses, pendingTick, ym.y, ym.m])
+    return withPending(server ?? [], from, to)
+  }, [server, pendingTick, ym.y, ym.m])
 
-  return { expenses: merged, loading: loadedKey !== key, error }
+  // `loading` is only true when there is nothing to show yet, so the saved copy replaces the skeleton.
+  return { expenses, loading: server === undefined && state.loaded !== key, error: state.error }
 }

@@ -2,20 +2,43 @@ import { supabase } from './supabase'
 import type { Expense, ExpenseInput } from './types'
 
 /**
- * Expenses added without internet are kept in localStorage with a client-made id
- * and sent when the connection returns. The id makes re-sending safe: a row that
- * already reached the server is ignored on the second attempt.
+ * Changes made without internet are kept in localStorage and sent when the
+ * connection returns. Each change is one operation, at most one per expense:
+ *   add    — a new expense, with a client-made id so re-sending is safe;
+ *   update — an edit of an expense that is already on the server;
+ *   delete — removal of an expense that is already on the server.
+ * Editing or deleting a change that is still waiting merges into it.
+ *
+ * If the server refuses an operation (not a network problem), it stays in the
+ * queue with `error` set and is not retried until the person edits it, so one
+ * bad record no longer blocks the rest.
  */
-export interface PendingExpense extends ExpenseInput { id: string; created_at: string }
+export type QueuedRow = Expense & { id: string; created_at: string }
+export type PendingOp =
+  | { op: 'add'; id: string; row: QueuedRow; error?: string }
+  | { op: 'update'; id: string; row: QueuedRow; error?: string }
+  | { op: 'delete'; id: string; row: QueuedRow; error?: string }
 
 const KEY = 'vytraty.pending-expenses'
 const listeners = new Set<() => void>()
+const syncedListeners = new Set<(sent: number) => void>()
 
-export function getPending(): PendingExpense[] {
-  try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') as PendingExpense[] } catch { return [] }
+function strip(e: Expense): QueuedRow {
+  const { pending: _p, pendingError: _e, ...row } = e
+  return row
 }
 
-function setPending(list: PendingExpense[]) {
+export function getPending(): PendingOp[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]') as (PendingOp | QueuedRow)[]
+    // Older versions stored bare rows: those were all additions.
+    return list.map((p) => ('op' in p ? p : { op: 'add' as const, id: p.id, row: p }))
+  } catch {
+    return []
+  }
+}
+
+function setPending(list: PendingOp[]) {
   localStorage.setItem(KEY, JSON.stringify(list))
   listeners.forEach((l) => l())
 }
@@ -25,54 +48,154 @@ export function onPendingChange(fn: () => void): () => void {
   return () => { listeners.delete(fn) }
 }
 
+/** Called after queued changes reach the server, so screens can reload fresh data. */
+export function onSynced(fn: (sent: number) => void): () => void {
+  syncedListeners.add(fn)
+  return () => { syncedListeners.delete(fn) }
+}
+
+/** How many queued changes the server refused (shown in the list for the person to fix). */
+export function refusedCount(): number {
+  return getPending().filter((p) => p.error).length
+}
+
 export function isNetworkError(e: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true
   const msg = e instanceof Error ? e.message : String(e)
   return e instanceof TypeError || /failed to fetch|network|load failed|fetch failed/i.test(msg)
 }
 
-async function insert(rows: PendingExpense[]): Promise<void> {
-  const { error } = await supabase.from('expenses').upsert(rows, { onConflict: 'id', ignoreDuplicates: true })
-  if (error) throw new Error(error.message)
+class DbError extends Error {
+  code?: string
+  constructor(message: string, code?: string) { super(message); this.code = code }
+}
+
+function editable(row: QueuedRow): ExpenseInput {
+  return { amount_kop: row.amount_kop, category_id: row.category_id, spent_on: row.spent_on, period_end: row.period_end ?? null, comment: row.comment }
+}
+
+async function send(p: PendingOp): Promise<void> {
+  let res
+  if (p.op === 'add') {
+    const { id, created_at, recurring_id } = p.row
+    const row = { id, created_at, ...editable(p.row), ...(recurring_id ? { recurring_id } : {}) }
+    res = await supabase.from('expenses').upsert(row, { onConflict: 'id', ignoreDuplicates: true })
+  } else if (p.op === 'update') {
+    res = await supabase.from('expenses').update(editable(p.row)).eq('id', p.id)
+  } else {
+    res = await supabase.from('expenses').delete().eq('id', p.id)
+  }
+  if (res.error) throw new DbError(res.error.message, res.error.code)
+}
+
+/** Sends one operation; if its category was deleted meanwhile, sends it without a category. */
+async function sendWithFallback(p: PendingOp): Promise<void> {
+  try {
+    await send(p)
+  } catch (e) {
+    if (p.op !== 'delete' && e instanceof DbError && e.code === '23503' && p.row.category_id) {
+      await send({ ...p, row: { ...p.row, category_id: null } })
+      return
+    }
+    throw e
+  }
+}
+
+/** Puts an operation in the queue, merging it with one already waiting for the same expense. */
+function enqueue(next: PendingOp) {
+  const list = getPending()
+  const i = list.findIndex((p) => p.id === next.id)
+  if (i < 0) { setPending([...list, next]); return }
+  const prev = list[i]
+  let merged: PendingOp | null = next
+  if (prev.op === 'add' && next.op === 'update') merged = { op: 'add', id: next.id, row: next.row }
+  else if (prev.op === 'add' && next.op === 'delete') merged = null // never reached the server
+  else if (prev.op === 'delete' && next.op === 'add') merged = null // undo of a delete that was not sent yet
+  setPending(merged ? list.map((p, j) => (j === i ? merged : p)) : list.filter((_, j) => j !== i))
 }
 
 /** Saves now if possible, otherwise queues. Returns which one happened. */
-export async function addExpense(input: ExpenseInput): Promise<'saved' | 'queued'> {
-  const row: PendingExpense = { ...input, id: crypto.randomUUID(), created_at: new Date().toISOString() }
-  if (!navigator.onLine) { setPending([...getPending(), row]); return 'queued' }
+async function apply(p: PendingOp): Promise<'saved' | 'queued'> {
+  // A change to an expense that is still waiting is merged locally and sent with it.
+  if (getPending().some((q) => q.id === p.id) || !navigator.onLine) {
+    enqueue(p)
+    void flushPending().catch(() => {})
+    return 'queued'
+  }
   try {
-    await insert([row])
+    await sendWithFallback(p)
     return 'saved'
   } catch (e) {
     if (!isNetworkError(e)) throw e
-    setPending([...getPending(), row])
+    enqueue(p)
     return 'queued'
   }
 }
 
+export function addExpense(input: ExpenseInput): Promise<'saved' | 'queued'> {
+  const row: QueuedRow = { ...input, id: crypto.randomUUID(), created_at: new Date().toISOString(), recurring_id: null }
+  return apply({ op: 'add', id: row.id, row })
+}
+
+export function updateExpense(expense: Expense, input: ExpenseInput): Promise<'saved' | 'queued'> {
+  return apply({ op: 'update', id: expense.id, row: { ...strip(expense), ...input } })
+}
+
+export function deleteExpense(expense: Expense): Promise<'saved' | 'queued'> {
+  return apply({ op: 'delete', id: expense.id, row: strip(expense) })
+}
+
+/** Puts a just-deleted expense back, with the same id and date added (for «Повернути»). */
+export function restoreExpense(expense: Expense): Promise<'saved' | 'queued'> {
+  return apply({ op: 'add', id: expense.id, row: strip(expense) })
+}
+
 let flushing: Promise<number> | null = null
 
-/** Sends queued expenses. Resolves with how many were sent (0 if offline or nothing queued). */
+/**
+ * Sends queued changes. Resolves with how many were sent (0 if offline or nothing queued).
+ * Changes the server refuses stay in the queue, marked with `error` (see refusedCount).
+ */
 export function flushPending(): Promise<number> {
   if (flushing) return flushing
   flushing = (async () => {
-    const list = getPending()
-    if (list.length === 0 || !navigator.onLine) return 0
-    try {
-      await insert(list)
-    } catch (e) {
-      if (isNetworkError(e)) return 0
-      throw e
+    if (!navigator.onLine) return 0
+    const todo = getPending().filter((p) => !p.error)
+    let sent = 0
+    for (const p of todo) {
+      try {
+        await sendWithFallback(p)
+      } catch (e) {
+        if (isNetworkError(e)) break
+        const error = e instanceof Error ? e.message : String(e)
+        const same = (q: PendingOp) => q.id === p.id && JSON.stringify(q) === JSON.stringify(p)
+        // A refused delete is dropped (the expense simply shows up again); others stay, marked, for the person to fix.
+        setPending(p.op === 'delete' ? getPending().filter((q) => !same(q)) : getPending().map((q) => (same(q) ? { ...q, error } : q)))
+        continue
+      }
+      sent++
+      // Remove it unless it was changed again while being sent.
+      setPending(getPending().filter((q) => !(q.id === p.id && JSON.stringify(q) === JSON.stringify(p))))
     }
-    const sent = new Set(list.map((p) => p.id))
-    setPending(getPending().filter((p) => !sent.has(p.id)))
-    return list.length
+    if (sent > 0) syncedListeners.forEach((l) => l(sent))
+    return sent
   })().finally(() => { flushing = null })
   return flushing
 }
 
-export function pendingAsExpenses(from: string, to: string): (Expense & { pending: true })[] {
-  return getPending()
-    .filter((p) => p.spent_on >= from && p.spent_on < to)
-    .map((p) => ({ ...p, pending: true as const }))
+/**
+ * Applies the waiting changes to a month loaded from the server (or the cache):
+ * hides deleted rows, shows edited ones with their new values, adds new ones.
+ */
+export function withPending(server: Expense[], from: string, to: string): Expense[] {
+  const ops = getPending()
+  if (ops.length === 0) return server
+  const byId = new Map(ops.map((p) => [p.id, p]))
+  const out: Expense[] = server.filter((e) => !byId.has(e.id))
+  for (const p of ops) {
+    if (p.op === 'delete') continue
+    if (p.row.spent_on < from || p.row.spent_on >= to) continue
+    out.push({ ...p.row, pending: true, pendingError: p.error })
+  }
+  return out.sort((a, b) => b.spent_on.localeCompare(a.spent_on) || b.created_at.localeCompare(a.created_at))
 }
