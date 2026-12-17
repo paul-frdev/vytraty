@@ -9,7 +9,7 @@ import { formatKop } from '../lib/money'
 import { isNetworkError } from '../lib/offline'
 import type { Offer, WatchItem } from '../lib/types'
 
-export function Deals({ onBack }: { onBack: () => void }) {
+export function Deals({ onBack, onChanged }: { onBack: () => void; onChanged?: (items: WatchItem[]) => void }) {
   const [items, setItems] = useState<WatchItem[] | null>(() => readCache<WatchItem[]>('watch') ?? null)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<'add' | 'refresh' | null>(null)
@@ -19,15 +19,16 @@ export function Deals({ onBack }: { onBack: () => void }) {
     const list = await listWatch()
     setItems(list)
     writeCache('watch', list)
+    onChanged?.(list)
     return list
-  }, [])
+  }, [onChanged])
 
   useEffect(() => {
-    listWatch().then((list) => { setItems(list); writeCache('watch', list) }, (e: unknown) => {
+    listWatch().then((list) => { setItems(list); writeCache('watch', list); onChanged?.(list) }, (e: unknown) => {
       setItems((cur) => cur ?? [])
       if (!isNetworkError(e)) setError((e as Error).message)
     })
-  }, [])
+  }, [onChanged])
 
   async function refresh() {
     setBusy('refresh'); setError('')
@@ -57,7 +58,7 @@ export function Deals({ onBack }: { onBack: () => void }) {
     setError('')
     const prev = items
     setItems((cur) => (cur ?? []).filter((i) => i.id !== item.id))
-    try { await deleteWatch(item.id); writeCache('watch', (prev ?? []).filter((i) => i.id !== item.id)) } catch (e) { setItems(prev); setError((e as Error).message) }
+    try { await deleteWatch(item.id); const left = (prev ?? []).filter((i) => i.id !== item.id); writeCache('watch', left); onChanged?.(left) } catch (e) { setItems(prev); setError((e as Error).message) }
   }
 
   const list = items ?? []

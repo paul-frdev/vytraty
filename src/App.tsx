@@ -1,12 +1,12 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
-import { listBudgets, listCategories, listRecurring, postDueRecurring } from './lib/api'
+import { listBudgets, listCategories, listRecurring, listWatch, postDueRecurring } from './lib/api'
 import { currentYM, type YM } from './lib/month'
 import { flushPending, isNetworkError, onPendingChange, onSynced, refusedCount } from './lib/offline'
 import { readCache, writeCache } from './lib/cache'
 import { isConfigured } from './lib/supabase'
-import type { Budget as BudgetRow, Category, RecurringPayment } from './lib/types'
+import type { Budget as BudgetRow, Category, RecurringPayment, WatchItem } from './lib/types'
 import { useSession } from './lib/useSession'
 import { ExpenseListSkeleton, Expenses } from './pages/Expenses'
 import { PageHeader, Skeleton } from './components/ui'
@@ -38,6 +38,9 @@ function Shell({ session }: { session: Session }) {
   const [tab, setTab] = useState<Tab>(openedFromReminder ? 'settings' : 'expenses')
   const [showRecurring, setShowRecurring] = useState(openedFromReminder)
   const [showDeals, setShowDeals] = useState(false)
+  // Watched products with today's prices, for the «Акції сьогодні» card. Errors are ignored: before migration 0007 there is no list.
+  const [watch, setWatch] = useState<WatchItem[]>(() => readCache<WatchItem[]>('watch') ?? [])
+  useEffect(() => { listWatch().then((w) => { setWatch(w); writeCache('watch', w) }, () => {}) }, [])
   const [recurring, setRecurring] = useState<RecurringPayment[] | null>(() => readCache<RecurringPayment[]>('recurring') ?? null)
   const [ym, setYm] = useState<YM>(currentYM)
   // The copies saved on the device are shown at once (and offline) until fresh data arrives.
@@ -79,6 +82,7 @@ function Shell({ session }: { session: Session }) {
 
   const changeTab = (t: Tab) => { setTab(t); setShowRecurring(false); setShowDeals(false) }
   const openRecurring = () => { setTab('settings'); setShowRecurring(true) }
+  const openDeals = () => { setTab('settings'); setShowRecurring(false); setShowDeals(true) }
 
   // Send expenses queued offline: on start and whenever the connection returns.
   const [online, setOnline] = useState(() => navigator.onLine)
@@ -103,11 +107,11 @@ function Shell({ session }: { session: Session }) {
       {refused > 0 && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">Сервер не прийняв зміни ({refused}). Вони позначені в списку витрат: відкрийте, щоб виправити або видалити.</p>}
       {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Показано дані, збережені на пристрої. Зміни надішлються, коли зв'язок повернеться.</p>}
       <div className={contentClass} key={showRecurring ? 'recurring' : showDeals ? 'deals' : tab}>
-        {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring ?? []} onOpenRecurring={openRecurring} dataVersion={dataVersion} />}
+        {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring ?? []} onOpenRecurring={openRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} />}
         {tab === 'summary' && <Summary categories={categories} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
         {tab === 'settings' && showRecurring && <Recurring categories={categories} recurring={recurring} onBack={() => setShowRecurring(false)} onChanged={reloadRecurring} onPosted={bump} />}
-        {tab === 'settings' && showDeals && <Deals onBack={() => setShowDeals(false)} />}
+        {tab === 'settings' && showDeals && <Deals onBack={() => setShowDeals(false)} onChanged={setWatch} />}
         {tab === 'settings' && !showRecurring && !showDeals && <Settings session={session} categories={categories} metaLoading={metaLoading} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} recurringCount={recurring?.filter((r) => r.active).length ?? null} onOpenRecurring={openRecurring} onOpenDeals={() => setShowDeals(true)} />}
       </div>
       <TabBar tab={tab} onChange={changeTab} />

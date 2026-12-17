@@ -33,3 +33,14 @@ export function checkedLabel(iso: string, now = new Date()): string {
   if (day === yesterday) return `перевірено вчора о ${time.format(d)}`
   return `перевірено ${dayMonth.format(new Date(`${day}T00:00:00Z`))}`
 }
+
+export interface TopDeal { query: string; offer: Offer }
+
+/** Watched products whose best offer is on sale, biggest discount first (for the card on the main screen). */
+export function topDeals(items: { query: string; offers: Offer[] | null }[], limit = 3): TopDeal[] {
+  return items
+    .map((i) => ({ query: i.query, offer: bestOffer(i.offers) }))
+    .filter((d): d is TopDeal => d.offer !== null && d.offer.old_price_kop !== null)
+    .sort((a, b) => discountPercent(b.offer) - discountPercent(a.offer) || a.offer.price_kop - b.offer.price_kop)
+    .slice(0, limit)
+}
