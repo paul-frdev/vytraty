@@ -6,17 +6,18 @@ import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Card, Chip, ErrorText, Loading, PageBody, PageHeader, Skeleton, Toast } from '../components/ui'
 import { cn, overTone, warnTone } from '../components/styles'
 import { dayTitle, periodTitle } from '../lib/dates'
-import type { YM } from '../lib/month'
+import { currentYM, type YM } from '../lib/month'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { formatKop } from '../lib/money'
 import { useCountUp } from '../lib/motion'
-import type { Budget, Category, Expense, RecurringPayment } from '../lib/types'
+import type { Budget, Category, Expense, RecurringPayment, WatchItem } from '../lib/types'
+import { DealsCard } from '../components/DealsCard'
 import { dueLabel, upcoming } from '../lib/recurring'
 import { restoreExpense } from '../lib/offline'
 
-interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[]; onOpenRecurring: () => void; dataVersion: number }
+interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[]; onOpenRecurring: () => void; dataVersion: number; watch: WatchItem[]; onOpenDeals: () => void }
 
-export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion }: Props) {
+export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion, watch, onOpenDeals }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null)
@@ -63,6 +64,8 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
   const alerts = budgetAlerts(budgets, expenses, byId)
   const lastCategoryId = expenses[0]?.category_id ?? null
   const soon = upcoming(recurring)
+  const now = currentYM()
+  const isCurrentMonth = ym.y === now.y && ym.m === now.m
 
   return (
     <>
@@ -106,6 +109,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
 
       {loading && expenses.length === 0 ? <ExpenseListSkeleton /> : (
         <PageBody>
+          {isCurrentMonth && <DealsCard items={watch} onOpen={onOpenDeals} />}
           <ErrorText>{error || undoError}</ErrorText>
           {days.length === 0 && (
             <p className="px-4 py-8 text-center text-muted">{expenses.length ? 'Нічого не знайдено.' : 'Цього місяця витрат ще немає. Натисніть «+», щоб додати першу.'}</p>

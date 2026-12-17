@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkedLabel, discountPercent, untilLabel } from '../src/lib/deals'
+import { checkedLabel, discountPercent, topDeals, untilLabel } from '../src/lib/deals'
 
 describe('акції: підписи', () => {
   it('знижка у відсотках', () => {
@@ -13,5 +13,25 @@ describe('акції: підписи', () => {
     expect(checkedLabel('2026-12-17T05:00:00Z', now)).toBe('перевірено сьогодні о 07:00')
     expect(checkedLabel('2026-12-16T05:00:00Z', now)).toBe('перевірено вчора о 07:00')
     expect(checkedLabel('2026-12-10T05:00:00Z', now)).toBe('перевірено 10 грудня')
+  })
+})
+
+describe('акції: картка на головному екрані', () => {
+  const o = (price: number, old: number | null, store: 'silpo' | 'auchan' = 'silpo') => ({ store, title: 't', price_kop: price, old_price_kop: old, until: null, url: '' })
+  it('лише товари зі знижкою, найбільша знижка спершу, не більше 3', () => {
+    const items = [
+      { query: 'гречка', offers: [o(90, 100)] }, // −10%
+      { query: 'молоко', offers: [o(50, null)] }, // без акції
+      { query: 'кава', offers: [o(60, 100, 'auchan')] }, // −40%
+      { query: 'сир', offers: null }, // ще не перевірено
+      { query: 'рис', offers: [] }, // не знайдено
+      { query: 'олія', offers: [o(80, 100)] }, // −20%
+      { query: 'чай', offers: [o(85, 100)] }, // −15%
+    ]
+    expect(topDeals(items).map((d) => d.query)).toEqual(['кава', 'олія', 'чай'])
+    expect(topDeals(items, Infinity)).toHaveLength(4)
+  })
+  it('немає акцій — порожньо (картка не показується)', () => {
+    expect(topDeals([{ query: 'молоко', offers: [o(50, null)] }])).toEqual([])
   })
 })
