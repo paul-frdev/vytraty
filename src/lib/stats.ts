@@ -1,0 +1,52 @@
+import type { Budget, Expense } from './types'
+
+/** Key used for expenses without a category in per-category totals. */
+export const NO_CATEGORY = '__none__'
+
+/** Sum of amounts in kopiyky. */
+export function totalKop(expenses: Pick<Expense, 'amount_kop'>[]): number {
+  return expenses.reduce((s, e) => s + e.amount_kop, 0)
+}
+
+/** Total per category id (expenses without a category go under NO_CATEGORY). */
+export function byCategory(expenses: Pick<Expense, 'amount_kop' | 'category_id'>[]): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const e of expenses) m.set(e.category_id ?? NO_CATEGORY, (m.get(e.category_id ?? NO_CATEGORY) ?? 0) + e.amount_kop)
+  return m
+}
+
+/** This month vs the previous one: difference in kopiyky and in whole percent (null when there is nothing to compare with). */
+export function compareMonths(total: number, prevTotal: number): { diff: number; pct: number | null } {
+  const diff = total - prevTotal
+  return { diff, pct: prevTotal > 0 ? Math.round((Math.abs(diff) / prevTotal) * 100) : null }
+}
+
+/** Spent in one category, or in all of them when `categoryId` is null (the overall limit). */
+export function spentFor(expenses: Pick<Expense, 'amount_kop' | 'category_id'>[], categoryId: string | null): number {
+  return totalKop(expenses.filter((e) => categoryId === null || e.category_id === categoryId))
+}
+
+export type BudgetLevel = 'ok' | 'warn' | 'over'
+
+/** How full a budget is: whole percent, colour level, and what is left (negative when over the limit). */
+export function budgetStatus(spent: number, budget: Pick<Budget, 'monthly_limit_kop' | 'warn_at_percent'>): { pct: number; level: BudgetLevel; left: number } {
+  const pct = Math.round((spent / budget.monthly_limit_kop) * 100)
+  const level: BudgetLevel = pct >= 100 ? 'over' : pct >= budget.warn_at_percent ? 'warn' : 'ok'
+  return { pct, level, left: budget.monthly_limit_kop - spent }
+}
+
+/** Budgets at or past their warning threshold, fullest first. */
+export function budgetWarnings<B extends Budget>(budgets: B[], expenses: Pick<Expense, 'amount_kop' | 'category_id'>[]): { b: B; pct: number }[] {
+  return budgets
+    .map((b) => ({ b, pct: budgetStatus(spentFor(expenses, b.category_id), b).pct }))
+    .filter(({ b, pct }) => pct >= b.warn_at_percent)
+    .sort((a, b) => b.pct - a.pct)
+}
+
+/** Ukrainian plural: 1 день, 2 дні, 5 днів, 11 днів, 21 день. */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const m10 = n % 10, m100 = n % 100
+  if (m10 === 1 && m100 !== 11) return one
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few
+  return many
+}
