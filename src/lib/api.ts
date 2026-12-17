@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Budget, Category, Expense, RecurringPayment } from './types'
+import type { Budget, Category, Expense, RecurringPayment, WatchItem } from './types'
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -100,6 +100,26 @@ export async function deletePushSubscription(endpoint: string): Promise<void> {
 export async function sendTestPush(): Promise<void> {
   const { data } = await supabase.auth.getSession()
   const res = await fetch('/api/reminders', { method: 'POST', headers: { authorization: `Bearer ${data.session?.access_token ?? ''}` } })
+  const body = (await res.json().catch(() => null)) as { error?: string } | null
+  if (!res.ok) throw new Error(body?.error ?? `Помилка сервера (${res.status}).`)
+}
+
+export async function listWatch(): Promise<WatchItem[]> {
+  return check(await supabase.from('watch_items').select('id, query, offers, checked_at').order('created_at'))
+}
+
+export async function addWatch(query: string): Promise<WatchItem> {
+  return check(await supabase.from('watch_items').insert({ query }).select('id, query, offers, checked_at').single())
+}
+
+export async function deleteWatch(id: string): Promise<void> {
+  check(await supabase.from('watch_items').delete().eq('id', id))
+}
+
+/** Asks the server to look up all of the user's watched products in the stores now. */
+export async function refreshDeals(): Promise<void> {
+  const { data } = await supabase.auth.getSession()
+  const res = await fetch('/api/deals', { method: 'POST', headers: { authorization: `Bearer ${data.session?.access_token ?? ''}` } })
   const body = (await res.json().catch(() => null)) as { error?: string } | null
   if (!res.ok) throw new Error(body?.error ?? `Помилка сервера (${res.status}).`)
 }

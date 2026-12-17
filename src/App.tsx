@@ -15,6 +15,7 @@ import { Budget } from './pages/Budget'
 import { Settings } from './pages/Settings'
 import { Summary } from './pages/Summary'
 import { Recurring } from './pages/Recurring'
+import { Deals } from './pages/Deals'
 
 export default function App() {
   const { session, loading } = useSession()
@@ -36,6 +37,7 @@ function Shell({ session }: { session: Session }) {
   const openedFromReminder = new URLSearchParams(window.location.search).get('view') === 'recurring'
   const [tab, setTab] = useState<Tab>(openedFromReminder ? 'settings' : 'expenses')
   const [showRecurring, setShowRecurring] = useState(openedFromReminder)
+  const [showDeals, setShowDeals] = useState(false)
   const [recurring, setRecurring] = useState<RecurringPayment[] | null>(() => readCache<RecurringPayment[]>('recurring') ?? null)
   const [ym, setYm] = useState<YM>(currentYM)
   // The copies saved on the device are shown at once (and offline) until fresh data arrives.
@@ -75,7 +77,7 @@ function Shell({ session }: { session: Session }) {
       .finally(reloadRecurring)
   }, [reloadRecurring, openedFromReminder])
 
-  const changeTab = (t: Tab) => { setTab(t); setShowRecurring(false) }
+  const changeTab = (t: Tab) => { setTab(t); setShowRecurring(false); setShowDeals(false) }
   const openRecurring = () => { setTab('settings'); setShowRecurring(true) }
 
   // Send expenses queued offline: on start and whenever the connection returns.
@@ -100,12 +102,13 @@ function Shell({ session }: { session: Session }) {
       {error && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">{error}</p>}
       {refused > 0 && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">Сервер не прийняв зміни ({refused}). Вони позначені в списку витрат: відкрийте, щоб виправити або видалити.</p>}
       {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Показано дані, збережені на пристрої. Зміни надішлються, коли зв'язок повернеться.</p>}
-      <div className={contentClass} key={showRecurring ? 'recurring' : tab}>
+      <div className={contentClass} key={showRecurring ? 'recurring' : showDeals ? 'deals' : tab}>
         {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring ?? []} onOpenRecurring={openRecurring} dataVersion={dataVersion} />}
         {tab === 'summary' && <Summary categories={categories} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
         {tab === 'settings' && showRecurring && <Recurring categories={categories} recurring={recurring} onBack={() => setShowRecurring(false)} onChanged={reloadRecurring} onPosted={bump} />}
-        {tab === 'settings' && !showRecurring && <Settings session={session} categories={categories} metaLoading={metaLoading} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} recurringCount={recurring?.filter((r) => r.active).length ?? null} onOpenRecurring={openRecurring} />}
+        {tab === 'settings' && showDeals && <Deals onBack={() => setShowDeals(false)} />}
+        {tab === 'settings' && !showRecurring && !showDeals && <Settings session={session} categories={categories} metaLoading={metaLoading} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} recurringCount={recurring?.filter((r) => r.active).length ?? null} onOpenRecurring={openRecurring} onOpenDeals={() => setShowDeals(true)} />}
       </div>
       <TabBar tab={tab} onChange={changeTab} />
     </div>
