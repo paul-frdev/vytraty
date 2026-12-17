@@ -43,3 +43,22 @@ export interface RecurringPayment {
   remind_days_before: number | null // null = no reminder
   active: boolean
 }
+
+export type StoreId = 'silpo' | 'auchan' | 'megamarket'
+
+/** A price found in a store for a watched product (see api/deals.ts). */
+export interface Offer {
+  store: StoreId
+  title: string
+  price_kop: number
+  old_price_kop: number | null // set only while on sale
+  until: string | null // YYYY-MM-DD, end of the sale if the store says
+  url: string
+}
+
+export interface WatchItem {
+  id: string
+  query: string
+  offers: Offer[] | null // null until the first check
+  checked_at: string | null
+}
