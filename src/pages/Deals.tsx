@@ -80,11 +80,10 @@ export function Deals({ onBack, onChanged }: { onBack: () => void; onChanged?: (
         </p>
 
         <Card as="form" padded onSubmit={add} noValidate>
-          <div className="flex gap-2">
+          <div className="flex gap-2 max-w-full w-[100%]">
             <Input
               placeholder={full ? `Не більше ${WATCH_LIMIT} товарів` : 'Гречка, молоко Галичина, кава Lavazza…'}
               aria-label="Назва товару"
-              maxLength={60}
               value={query}
               disabled={full}
               onChange={(e) => setQuery(e.target.value)}
