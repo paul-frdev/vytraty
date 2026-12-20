@@ -44,7 +44,7 @@ describe('назви', () => {
     vi.useFakeTimers({ now: new Date(2027, 0, 1, 10) })
     expect(dayTitle('2027-01-01')).toBe('Сьогодні, 1 січня')
     expect(dayTitle('2026-12-31')).toBe('Вчора, 31 грудня')
-    expect(dayTitle('2026-12-30')).toBe('30 грудня')
+    expect(dayTitle('2026-12-30')).toBe('30 грудня 2026')
   })
 })
 

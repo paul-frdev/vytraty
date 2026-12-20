@@ -39,12 +39,14 @@ export function periodTitle(from: string, to: string): string {
 }
 
 const dayFmt = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long' })
+const dayYearFmt = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' })
 export function dayTitle(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number)
-  const label = dayFmt.format(new Date(y, m - 1, d))
+  const date = new Date(y, m - 1, d)
   const t = new Date()
   const y1 = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1)
-  if (iso === toIsoDate(t)) return `Сьогодні, ${label}`
-  if (iso === toIsoDate(y1)) return `Вчора, ${label}`
-  return label
+  if (iso === toIsoDate(t)) return `Сьогодні, ${dayFmt.format(date)}`
+  if (iso === toIsoDate(y1)) return `Вчора, ${dayFmt.format(date)}`
+  // Another year gets its year (search «за весь час» shows several years).
+  return y === t.getFullYear() ? dayFmt.format(date) : dayYearFmt.format(date).replace(/\s*р\.$/, '')
 }

@@ -30,6 +30,11 @@ export async function listExpenses(from: string, to: string): Promise<Expense[]>
   )
 }
 
+/** Every expense of the account, newest first (for searching all months). */
+export async function listAllExpenses(): Promise<Expense[]> {
+  return listExpenses('0001-01-01', '9999-12-31')
+}
+
 export async function listBudgets(): Promise<Budget[]> {
   return check(await supabase.from('budgets').select('id, category_id, monthly_limit_kop, warn_at_percent'))
 }
