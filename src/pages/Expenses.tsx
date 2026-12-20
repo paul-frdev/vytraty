@@ -13,13 +13,17 @@ import { useCountUp } from '../lib/motion'
 import type { Budget, Category, Expense, RecurringPayment, WatchItem } from '../lib/types'
 import { DealsCard } from '../components/DealsCard'
 import { dueLabel, upcoming } from '../lib/recurring'
-import { restoreExpense } from '../lib/offline'
+import { restoreExpense, withPending } from '../lib/offline'
+import { listAllExpenses } from '../lib/api'
+import { expenseMatcher } from '../lib/search'
 
 interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[]; onOpenRecurring: () => void; dataVersion: number; watch: WatchItem[]; onOpenDeals: () => void }
 
 export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion, watch, onOpenDeals }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [allTime, setAllTime] = useState(false)
+  const [allRows, setAllRows] = useState<{ version: number; rows: Expense[] | null; error: string } | null>(null)
   const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null)
   const [deleted, setDeleted] = useState<Expense | null>(null)
   const [undoError, setUndoError] = useState('')
@@ -46,12 +50,26 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const monthTotal = useCountUp(expenses.reduce((s, e) => s + e.amount_kop, 0))
 
-  const visible = expenses.filter((e) => {
+  const matches = useMemo(() => expenseMatcher(query, categories), [query, categories])
+  const searchAll = allTime && matches !== null
+
+  // «За весь час»: every expense is loaded once, and again after a change.
+  useEffect(() => {
+    if (!searchAll || allRows?.version === dataVersion) return
+    let cancelled = false
+    listAllExpenses()
+      .then((rows) => { if (!cancelled) setAllRows({ version: dataVersion, rows, error: '' }) })
+      .catch((e: Error) => { if (!cancelled) setAllRows((s) => ({ version: dataVersion, rows: s?.rows ?? null, error: e.message })) })
+    return () => { cancelled = true }
+  }, [searchAll, dataVersion, allRows?.version])
+
+  const source = searchAll ? withPending(allRows?.rows ?? [], '0001-01-01', '9999-12-31') : expenses
+  const allLoading = searchAll && !allRows?.rows && !allRows?.error
+  const visible = source.filter((e) => {
     if (filter && e.category_id !== filter) return false
-    if (!query.trim()) return true
-    const q = query.trim().toLowerCase()
-    return (e.comment ?? '').toLowerCase().includes(q) || (byId.get(e.category_id ?? '')?.name ?? '').toLowerCase().includes(q)
+    return matches ? matches(e) : true
   })
+  const visibleTotal = visible.reduce((s, e) => s + e.amount_kop, 0)
 
   const days: { date: string; total: number; items: Expense[] }[] = []
   for (const e of visible) {
@@ -97,8 +115,15 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
         )}
         <label className="flex h-11 items-center gap-2 rounded-xl bg-surface-2 px-3 text-muted">
           <Icon name="search" size={18} />
-          <input className="flex-1 border-0 bg-transparent text-[15px] text-ink outline-none" placeholder="Пошук за коментарем" aria-label="Пошук" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="flex-1 border-0 bg-transparent text-[15px] text-ink outline-none" placeholder="Пошук: магазин, коментар, сума" aria-label="Пошук" type="search" enterKeyHint="search" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
+        {matches && (
+          <div className="flex items-center gap-2">
+            <Chip on={!allTime} onClick={() => setAllTime(false)}>Цей місяць</Chip>
+            <Chip on={allTime} onClick={() => setAllTime(true)}>За весь час</Chip>
+            {!allLoading && <span className="ml-auto text-[13px] text-muted whitespace-nowrap">{visible.length} · {formatKop(visibleTotal)}</span>}
+          </div>
+        )}
         <div className="scrollbar-none flex gap-2 overflow-x-auto">
           <Chip on={filter === null} onClick={() => setFilter(null)}>Усі</Chip>
           {usedCats.map((c) => (
@@ -110,9 +135,15 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
       {loading && expenses.length === 0 ? <ExpenseListSkeleton /> : (
         <PageBody>
           {isCurrentMonth && <DealsCard items={watch} onOpen={onOpenDeals} />}
-          <ErrorText>{error || undoError}</ErrorText>
-          {days.length === 0 && (
-            <p className="px-4 py-8 text-center text-muted">{expenses.length ? 'Нічого не знайдено.' : 'Цього місяця витрат ще немає. Натисніть «+», щоб додати першу.'}</p>
+          <ErrorText>{error || undoError || (searchAll ? allRows?.error : '')}</ErrorText>
+          {allLoading && <ExpenseListSkeleton />}
+          {days.length === 0 && !allLoading && (
+            <div className="px-4 py-8 text-center text-muted">
+              <p>{matches || expenses.length ? 'Нічого не знайдено.' : 'Цього місяця витрат ще немає. Натисніть «+», щоб додати першу.'}</p>
+              {matches && !allTime && (
+                <button type="button" className="mt-3 font-medium text-accent" onClick={() => setAllTime(true)}>Шукати за весь час</button>
+              )}
+            </div>
           )}
           {days.map((d) => (
             <section key={d.date}>
