@@ -172,3 +172,18 @@ describe('isNetworkError', () => {
     expect(isNetworkError(new Error('anything'))).toBe(true)
   })
 })
+
+describe('іконка витрати', () => {
+  const sent = () => fake.db.calls.filter((c) => c.table === 'expenses' && c.op !== 'select').map((c) => c.payload as Record<string, unknown>)
+  it('без іконки поле icon не надсилається (працює до міграції 0009)', async () => {
+    await addExpense(input())
+    expect('icon' in sent()[0]).toBe(false)
+  })
+  it('вибрана іконка зберігається, а прибрана надсилається як null', async () => {
+    await addExpense(input({ icon: '☕' }))
+    expect(fake.db.tables.expenses[0].icon).toBe('☕')
+    const saved = fake.db.tables.expenses[0] as unknown as Expense
+    await updateExpense(saved, input({ icon: null }))
+    expect(sent().at(-1)).toMatchObject({ icon: null })
+  })
+})

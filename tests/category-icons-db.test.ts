@@ -39,3 +39,14 @@ describe('0008 category icons', () => {
     expect(byName['Кава']).toBe('☕')
   })
 })
+
+describe('0009 expense icon', () => {
+  it('stores an emoji per expense and rejects long text', async () => {
+    await actAs(db, PAVLO)
+    const { rows } = await db.query<{ id: string }>('select id from public.categories where user_id = $1 limit 1', [PAVLO])
+    await db.query(`insert into public.expenses (user_id, amount_kop, category_id, icon) values ($1, 100, $2, '☕')`, [PAVLO, rows[0].id])
+    const got = await db.query<{ icon: string }>('select icon from public.expenses where user_id = $1', [PAVLO])
+    expect(got.rows[0].icon).toBe('☕')
+    await expect(db.query(`insert into public.expenses (user_id, amount_kop, icon) values ($1, 100, $2)`, [PAVLO, 'x'.repeat(17)])).rejects.toThrow()
+  })
+})

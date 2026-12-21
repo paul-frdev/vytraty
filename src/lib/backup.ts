@@ -29,7 +29,7 @@ async function all<T>(table: string, columns: string): Promise<T[]> {
 export async function fetchBackup(): Promise<BackupFile> {
   const [categories, expenses, budgets, recurring] = await Promise.all([
     all<Category>('categories', 'id, name, icon, color, sort_order, archived'),
-    all<Expense>('expenses', 'id, amount_kop, category_id, spent_on, period_end, comment, created_at'),
+    all<Expense>('expenses', '*').then((rows) => rows.map(({ id, amount_kop, category_id, spent_on, period_end, comment, icon, created_at }) => ({ id, amount_kop, category_id, spent_on, period_end, comment, created_at, ...(icon ? { icon } : {}) }))),
     all<Budget>('budgets', 'id, category_id, monthly_limit_kop, warn_at_percent'),
     // Missing before migration 0005: the backup then simply has no recurring payments.
     all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS).catch(() => [] as RecurringPayment[]),
@@ -58,7 +58,7 @@ export function download(filename: string, content: string, type: string) {
 
 /* ---------- Import ---------- */
 
-interface ImportRow { spent_on: string; period_end: string | null; amount_kop: number; category: string; comment: string | null }
+interface ImportRow { spent_on: string; period_end: string | null; amount_kop: number; category: string; comment: string | null; icon?: string | null }
 export interface ImportResult { added: number; skipped: number; newCategories: number; recurring: number; errors: string[] }
 
 export function rowsFromCsv(text: string): { rows: ImportRow[]; errors: string[] } {
@@ -93,7 +93,7 @@ export function rowsFromCsv(text: string): { rows: ImportRow[]; errors: string[]
 
 export function rowsFromBackup(b: BackupFile): ImportRow[] {
   const names = new Map(b.categories.map((c) => [c.id, c.name]))
-  return b.expenses.map((e) => ({ spent_on: e.spent_on, period_end: e.period_end ?? null, amount_kop: e.amount_kop, category: names.get(e.category_id ?? '') ?? 'Інше', comment: e.comment }))
+  return b.expenses.map((e) => ({ spent_on: e.spent_on, period_end: e.period_end ?? null, amount_kop: e.amount_kop, category: names.get(e.category_id ?? '') ?? 'Інше', comment: e.comment, ...(e.icon ? { icon: e.icon } : {}) }))
 }
 
 export function parseBackupJson(text: string): BackupFile {
@@ -134,13 +134,13 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
     newCategories++
   }
 
-  const toInsert: { spent_on: string; period_end: string | null; amount_kop: number; category_id: string; comment: string | null }[] = []
+  const toInsert: { spent_on: string; period_end: string | null; amount_kop: number; category_id: string; comment: string | null; icon?: string }[] = []
   let skipped = 0
   for (const r of rows) {
     const k = key(r)
     if (existing.has(k)) { skipped++; continue }
     existing.add(k)
-    toInsert.push({ spent_on: r.spent_on, period_end: r.period_end, amount_kop: r.amount_kop, category_id: catByName.get(r.category.toLowerCase())!.id, comment: r.comment })
+    toInsert.push({ spent_on: r.spent_on, period_end: r.period_end, amount_kop: r.amount_kop, category_id: catByName.get(r.category.toLowerCase())!.id, comment: r.comment, ...(r.icon ? { icon: r.icon } : {}) })
   }
   for (let i = 0; i < toInsert.length; i += 500) {
     const { error } = await supabase.from('expenses').insert(toInsert.slice(i, i + 500))

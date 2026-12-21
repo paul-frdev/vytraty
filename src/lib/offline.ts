@@ -71,7 +71,10 @@ class DbError extends Error {
 }
 
 function editable(row: QueuedRow): ExpenseInput {
-  return { amount_kop: row.amount_kop, category_id: row.category_id, spent_on: row.spent_on, period_end: row.period_end ?? null, comment: row.comment }
+  const out: ExpenseInput = { amount_kop: row.amount_kop, category_id: row.category_id, spent_on: row.spent_on, period_end: row.period_end ?? null, comment: row.comment }
+  // Sent only when set (or cleared), so saving works before migration 0009 adds the column.
+  if (row.icon !== undefined) out.icon = row.icon
+  return out
 }
 
 async function send(p: PendingOp): Promise<void> {
