@@ -77,6 +77,8 @@
   html { font-family: var(--font-sans); background: var(--bg); color: var(--ink); }
   button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
   button:disabled { opacity: 0.45; cursor: default; }
+  /* The page behind an open popup does not scroll. */
+  html:has(dialog[open]) { overflow: hidden; }
 }
 
 /* Short tap feedback on buttons (transform only, so it stays cheap). */
