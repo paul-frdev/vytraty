@@ -129,3 +129,16 @@ describe('JSON: резервна копія', () => {
     expect(fake.db.tables.expenses[0].category_id).toBe('mine')
   })
 })
+
+describe('іконка витрати', () => {
+  it('JSON-копія зберігає й відновлює іконку; без іконки поле не надсилається', async () => {
+    const file = sample()
+    file.expenses[0] = { ...file.expenses[0], icon: '☕' }
+    await importRows(rowsFromBackup(file), file)
+    const inserted = fake.db.calls.filter((c) => c.table === 'expenses' && c.op === 'insert').flatMap((c) => c.payload as Record<string, unknown>[])
+    expect(inserted.filter((r) => 'icon' in r).map((r) => r.icon)).toEqual(['☕'])
+    const back = await fetchBackup()
+    expect(back.expenses.filter((e) => e.icon).map((e) => e.icon)).toEqual(['☕'])
+    expect(back.expenses.filter((e) => !e.icon).every((e) => !('icon' in e))).toBe(true)
+  })
+})

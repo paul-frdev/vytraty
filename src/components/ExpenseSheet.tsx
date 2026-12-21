@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { addExpense, deleteExpense, updateExpense } from '../lib/offline'
 import { monthEnd, monthStart, today } from '../lib/dates'
@@ -8,6 +8,8 @@ import { useSheetDismiss } from '../lib/motion'
 import { expenseSchema, type ExpenseForm } from '../lib/schemas'
 import type { Category, Expense } from '../lib/types'
 import { CategoryBadge } from './CategoryBadge'
+import { withIcon } from '../lib/categoryIcons'
+import { ExpenseIconSheet } from './ExpenseIconSheet'
 import { Icon } from './Icon'
 import { Button, Chip, ErrorText, FieldError, Input, Sheet, SheetHead, Skeleton } from './ui'
 import { cn } from './styles'
@@ -40,6 +42,8 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   const active = categories.filter((c) => !c.archived || c.id === expense?.category_id)
   const { closing, dismiss } = useSheetDismiss()
   const close = () => dismiss(onClose)
+  const [icon, setIcon] = useState<string | null>(expense?.icon ?? null)
+  const [pickingIcon, setPickingIcon] = useState(false)
 
   const { control, register, handleSubmit, setValue, getValues, setError, formState: { errors, isValid, isSubmitting } } = useForm<ExpenseForm>({
     resolver: zodResolver(expenseSchema),
@@ -63,15 +67,15 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.target instanceof HTMLInputElement) return
+      if (document.querySelectorAll('dialog[open]').length > 1) return // another popup is on top
       const press = (k: string) => setValue('amount', nextAmount(getValues('amount'), k), { shouldValidate: true, shouldDirty: true })
       if (/^[0-9]$/.test(e.key)) press(e.key)
       else if (e.key === ',' || e.key === '.') press(',')
       else if (e.key === 'Backspace') press('del')
-      else if (e.key === 'Escape') dismiss(onClose)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, dismiss, setValue, getValues])
+  }, [setValue, getValues])
 
   // Turning the period on proposes the whole month of the chosen date (e.g. rent), editable after.
   function togglePeriod() {
@@ -81,7 +85,9 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   }
 
   async function save(v: ExpenseForm) {
-    const input = { amount_kop: parseAmount(v.amount), category_id: v.categoryId ?? active[0]?.id ?? null, spent_on: v.date, period_end: v.periodEnd, comment: v.comment.trim() || null }
+    const input = { amount_kop: parseAmount(v.amount), category_id: v.categoryId ?? active[0]?.id ?? null, spent_on: v.date, period_end: v.periodEnd, comment: v.comment.trim() || null,
+      // Only sent when chosen or cleared, so saving works before migration 0009.
+      ...(icon !== null || expense?.icon ? { icon } : {}) }
     try {
       if (expense) await updateExpense(expense, input)
       else await addExpense(input)
@@ -167,7 +173,12 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
       <FieldError message={errors.date?.message ?? errors.periodEnd?.message} className="-mt-2" />
 
       <div className="flex flex-col gap-1">
-        <Input placeholder="Коментар (необов'язково)" aria-label="Коментар" aria-invalid={errors.comment ? true : undefined} maxLength={200} {...register('comment')} />
+        <div className="flex gap-2">
+          <button type="button" className="press flex-none rounded-[30%]" title="Іконка витрати" aria-label={icon ? `Іконка витрати: ${icon}` : 'Вибрати іконку витрати'} onClick={() => setPickingIcon(true)}>
+            <CategoryBadge category={withIcon(active.find((c) => c.id === categoryId), icon)} size={44} />
+          </button>
+          <Input placeholder="Коментар (необов'язково)" aria-label="Коментар" aria-invalid={errors.comment ? true : undefined} maxLength={200} {...register('comment')} />
+        </div>
         <FieldError message={errors.comment?.message} />
       </div>
 
@@ -190,6 +201,9 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
       <Button type="submit" variant="big" disabled={!isValid || isSubmitting}>
         {isSubmitting ? 'Зберігаю…' : 'Зберегти'}
       </Button>
+      {pickingIcon && (
+        <ExpenseIconSheet category={active.find((c) => c.id === categoryId)} value={icon} onPick={setIcon} onClose={() => setPickingIcon(false)} />
+      )}
     </Sheet>
   )
 }

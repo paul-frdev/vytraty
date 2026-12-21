@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CategoryBadge } from '../components/CategoryBadge'
+import { withIcon } from '../lib/categoryIcons'
 import { ExpenseSheet } from '../components/ExpenseSheet'
 import { Icon } from '../components/Icon'
 import { MonthSwitcher } from '../components/MonthSwitcher'
@@ -158,7 +159,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
                       onClick={() => setSheet({ expense: e })}
                       className="flex w-full items-center gap-3 border-b border-line px-3.5 py-3 text-left transition-colors last:border-b-0 active:bg-surface-2"
                     >
-                      <CategoryBadge category={c} />
+                      <CategoryBadge category={withIcon(c, e.icon)} />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="text-[15px] font-medium">{c?.name ?? 'Без категорії'}</span>
                         {e.pendingError

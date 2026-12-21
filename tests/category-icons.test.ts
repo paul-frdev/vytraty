@@ -35,3 +35,13 @@ describe('confirmDialog', () => {
     expect(confirm).toHaveBeenCalledWith('Так?\n\nДеталі')
   })
 })
+
+describe('withIcon', () => {
+  const food = { id: 'f', name: 'Їжа', icon: '🍎', color: '#15803d', sort_order: 1, archived: false }
+  it('іконка витрати перекриває іконку категорії, колір лишається', async () => {
+    const { withIcon } = await import('../src/lib/categoryIcons')
+    expect(withIcon(food, '☕')).toMatchObject({ icon: '☕', color: '#15803d', name: 'Їжа' })
+    expect(withIcon(food, null)).toBe(food)
+    expect(withIcon(undefined, '☕')?.icon).toBe('☕')
+  })
+})
