@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
+import { ConfirmHost } from './components/ConfirmDialog'
 import { listBudgets, listCategories, listRecurring, listWatch, postDueRecurring } from './lib/api'
 import { currentYM, type YM } from './lib/month'
 import { flushPending, isNetworkError, onPendingChange, onSynced, refusedCount } from './lib/offline'
@@ -115,6 +116,7 @@ function Shell({ session }: { session: Session }) {
         {tab === 'settings' && !showRecurring && !showDeals && <Settings session={session} categories={categories} metaLoading={metaLoading} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} recurringCount={recurring?.filter((r) => r.active).length ?? null} onOpenRecurring={openRecurring} onOpenDeals={() => setShowDeals(true)} />}
       </div>
       <TabBar tab={tab} onChange={changeTab} />
+      <ConfirmHost />
     </div>
   )
 }

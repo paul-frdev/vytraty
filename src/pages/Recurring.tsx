@@ -13,6 +13,7 @@ import { disablePush, enablePush, pushState, type PushState } from '../lib/push'
 import { chargesUntil, dueLabel, FREQUENCIES, frequencyLabel, monthlyKop, resumePatch } from '../lib/recurring'
 import { budgetKop, recurringSchema, type RecurringForm } from '../lib/schemas'
 import type { Category, RecurringPayment } from '../lib/types'
+import { confirmDialog } from '../lib/confirm'
 
 interface Props {
   categories: Category[]
@@ -184,7 +185,7 @@ function RecurringSheet({ categories, item, onClose, onSaved }: {
 
   async function remove() {
     if (!item || isSubmitting) return
-    if (!window.confirm(`Видалити «${item.title}»? Уже записані витрати залишаться.`)) return
+    if (!await confirmDialog({ title: `Видалити «${item.title}»?`, text: 'Уже записані витрати залишаться.', confirmLabel: 'Видалити', danger: true })) return
     try {
       await deleteRecurring(item.id)
       dismiss(() => onSaved(0))

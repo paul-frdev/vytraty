@@ -14,6 +14,7 @@ import { budgetKop, budgetSchema, type BudgetForm } from '../lib/schemas'
 import { budgetStatus, budgetWarnings, plural, spentFor as spentIn } from '../lib/stats'
 import type { Budget as BudgetRow, Category } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
+import { confirmDialog } from '../lib/confirm'
 
 interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void }
 
@@ -175,7 +176,7 @@ function BudgetSheet({ title, editing, onClose, onSaved }: { title: string; edit
         title={title}
         onCancel={close}
         action={editing.budget && (
-          <Button variant="danger-icon" aria-label="Прибрати ліміт" onClick={() => window.confirm('Прибрати цей ліміт?') && act(() => deleteBudget(editing.budget!.id))}><Icon name="trash" /></Button>
+          <Button variant="danger-icon" aria-label="Прибрати ліміт" onClick={async () => { if (await confirmDialog({ title: 'Прибрати цей ліміт?', confirmLabel: 'Прибрати', danger: true })) act(() => deleteBudget(editing.budget!.id)) }}><Icon name="trash" /></Button>
         )}
       />
       <Field label="Ліміт на місяць, ₴" error={errors.amount?.message}>

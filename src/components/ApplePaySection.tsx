@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Card, ErrorText, Skeleton } from './ui'
 import { createIngestToken, getIngestToken, revokeIngestToken, type IngestTokenInfo } from '../lib/api'
+import { confirmDialog } from '../lib/confirm'
 
 const fmt = (iso: string) => new Date(iso).toLocaleString('uk-UA', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -17,7 +18,7 @@ export function ApplePaySection({ userId }: { userId: string }) {
   }, [])
 
   async function create() {
-    if (info && !window.confirm('Створити новий ключ? Старий перестане працювати, його доведеться замінити в «Командах».')) return
+    if (info && !await confirmDialog({ title: 'Створити новий ключ?', text: 'Старий перестане працювати, його доведеться замінити в «Командах».', confirmLabel: 'Створити', danger: true })) return
     setError('')
     try {
       setToken(await createIngestToken())
@@ -26,7 +27,7 @@ export function ApplePaySection({ userId }: { userId: string }) {
   }
 
   async function revoke() {
-    if (!window.confirm('Вимкнути автозапис? Ключ перестане працювати.')) return
+    if (!await confirmDialog({ title: 'Вимкнути автозапис?', text: 'Ключ перестане працювати.', confirmLabel: 'Вимкнути', danger: true })) return
     setError('')
     try { await revokeIngestToken(userId); setInfo(null); setToken('') } catch (e) { setError((e as Error).message) }
   }

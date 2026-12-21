@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { buttonClass, cn, fieldClass, type ButtonVariant } from './styles'
 
 export function Button({ variant = 'primary', className, type = 'button', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
@@ -81,6 +81,48 @@ export function Loading({ children, label = 'Завантаження…', class
   )
 }
 
+/**
+ * Base popup on the native <dialog>: it sits above everything, keeps focus inside
+ * and closes on Escape. The dialog itself is the dimmed full-screen layer, so a tap
+ * outside the panel lands on it and closes. `closing` plays the exit animation.
+ */
+export function Modal({ closing, onClose, label, children, className }: {
+  closing: boolean
+  onClose: () => void
+  label: string
+  children: ReactNode
+  className?: string // where the panel sits, e.g. bottom on phones
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const onCloseRef = useRef(onClose)
+  useEffect(() => { onCloseRef.current = onClose })
+
+  useEffect(() => {
+    const dlg = ref.current
+    if (!dlg) return
+    if (typeof dlg.showModal === 'function') { if (!dlg.open) dlg.showModal() } else dlg.setAttribute('open', '')
+    // Escape: let the parent play the closing animation instead of vanishing at once.
+    const cancel = (e: Event) => { e.preventDefault(); onCloseRef.current() }
+    dlg.addEventListener('cancel', cancel)
+    return () => { dlg.removeEventListener('cancel', cancel); if (dlg.open && typeof dlg.close === 'function') dlg.close() }
+  }, [])
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label={label}
+      className={cn(
+        'fixed inset-0 m-0 h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-slate-900/55 p-0 text-ink open:flex backdrop:bg-transparent',
+        closing ? 'animate-fade-out' : 'animate-fade-in',
+        className,
+      )}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
+    >
+      {children}
+    </dialog>
+  )
+}
+
 /** Bottom sheet on phones, centred dialog on desktop, with enter/exit animation. */
 export function Sheet({ closing, onClose, label, children, as = 'div', onSubmit }: {
   closing: boolean
@@ -100,14 +142,10 @@ export function Sheet({ closing, onClose, label, children, as = 'div', onSubmit 
       {children}
     </>
   )
-  const panelProps = { className: panel, role: 'dialog', 'aria-modal': true, 'aria-label': label, onClick: (e: React.MouseEvent) => e.stopPropagation() } as const
   return (
-    <div
-      className={cn('fixed inset-0 z-10 flex items-end justify-center bg-slate-900/55 lg:items-center', closing ? 'animate-fade-out' : 'animate-fade-in')}
-      onClick={onClose}
-    >
-      {as === 'form' ? <form {...panelProps} onSubmit={onSubmit} noValidate>{inner}</form> : <div {...panelProps}>{inner}</div>}
-    </div>
+    <Modal closing={closing} onClose={onClose} label={label} className="items-end lg:items-center">
+      {as === 'form' ? <form className={panel} onSubmit={onSubmit} noValidate>{inner}</form> : <div className={panel}>{inner}</div>}
+    </Modal>
   )
 }
 

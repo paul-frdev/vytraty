@@ -3,6 +3,7 @@ import { backupToCsv, download, fetchBackup, importRows, parseBackupJson, rowsFr
 import { today } from '../lib/dates'
 import { Button, Card, ErrorText, Skeleton } from './ui'
 import { buttonClass, cn } from './styles'
+import { confirmDialog } from '../lib/confirm'
 
 export function BackupSection({ onImported }: { onImported: () => void }) {
   const [busy, setBusy] = useState(false)
@@ -36,14 +37,14 @@ export function BackupSection({ onImported }: { onImported: () => void }) {
       if (isJson) {
         const backup = parseBackupJson(text)
         const rows = rowsFromBackup(backup)
-        if (!window.confirm(`Імпортувати ${rows.length} витрат із «${file.name}»? Ті, що вже є, буде пропущено.`)) return
+        if (!await confirmDialog({ title: `Імпортувати ${rows.length} витрат?`, text: `Із файлу «${file.name}». Ті, що вже є, буде пропущено.`, confirmLabel: 'Імпортувати' })) return
         result = await importRows(rows, backup)
       } else {
         const parsed = rowsFromCsv(text)
         rowErrors = parsed.errors
         if (parsed.rows.length === 0) throw new Error(parsed.errors[0] ?? 'У файлі не знайдено витрат.')
         const extra = rowErrors.length ? ` ${rowErrors.length} рядків не вдалося прочитати, їх буде пропущено.` : ''
-        if (!window.confirm(`Імпортувати ${parsed.rows.length} витрат із «${file.name}»?${extra} Ті, що вже є, буде пропущено.`)) return
+        if (!await confirmDialog({ title: `Імпортувати ${parsed.rows.length} витрат?`, text: `Із файлу «${file.name}».${extra} Ті, що вже є, буде пропущено.`, confirmLabel: 'Імпортувати' })) return
         result = await importRows(parsed.rows)
       }
       const parts = [`Додано витрат: ${result.added}`]

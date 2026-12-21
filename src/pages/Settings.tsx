@@ -6,11 +6,12 @@ import { ApplePaySection } from '../components/ApplePaySection'
 import { Account, Avatar, displayName } from './Account'
 import { BackupSection } from '../components/BackupSection'
 import { CategoryBadge } from '../components/CategoryBadge'
+import { CategoryStyleSheet } from '../components/CategoryStyleSheet'
 import { Icon } from '../components/Icon'
 import { Button, Card, ErrorText, FieldError, Input, Loading, PageBody, PageHeader, PageTitle, SectionTitle, Skeleton } from '../components/ui'
 import { rowClass } from '../components/styles'
 import { createCategory, updateCategory } from '../lib/api'
-import { CATEGORY_COLORS, categoryColor } from '../lib/palette'
+import { CATEGORY_COLORS } from '../lib/palette'
 import { categorySchema, type CategoryForm } from '../lib/schemas'
 import type { Category } from '../lib/types'
 
@@ -19,6 +20,7 @@ interface Props { session: Session; categories: Category[]; metaLoading: boolean
 export function Settings({ session, categories, metaLoading, onChanged, onImported, recurringCount, onOpenRecurring, onOpenDeals }: Props) {
   const [showAccount, setShowAccount] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [styling, setStyling] = useState<Category | null>(null)
   const [error, setError] = useState('')
   const active = categories.filter((c) => !c.archived)
   const archived = categories.filter((c) => c.archived)
@@ -83,7 +85,7 @@ export function Settings({ session, categories, metaLoading, onChanged, onImport
         </button>
 
         <SectionTitle>Категорії</SectionTitle>
-        <p className="m-0 text-[13px] text-muted">Натисніть на назву, щоб перейменувати. Колір змінюється кнопкою з кружечком. Архівовані категорії зникають із форми, але старі витрати їх зберігають.</p>
+        <p className="m-0 text-[13px] text-muted">Натисніть на назву, щоб перейменувати, а на кружечок, щоб вибрати іконку й колір. Архівовані категорії зникають із форми, але старі витрати їх зберігають.</p>
         <ErrorText>{error}</ErrorText>
         <Card>
           {metaLoading && (
@@ -99,7 +101,7 @@ export function Settings({ session, categories, metaLoading, onChanged, onImport
           )}
           {active.map((c, i) => renaming === c.id ? (
             <div key={c.id} className={rowClass}>
-              <CategoryBadge category={c} size={36} />
+              <StyleButton category={c} onClick={() => setStyling(c)} />
               <CategoryNameForm
                 taken={categories.filter((x) => x.id !== c.id).map((x) => x.name)}
                 initial={c.name}
@@ -111,10 +113,7 @@ export function Settings({ session, categories, metaLoading, onChanged, onImport
             </div>
           ) : (
             <div key={c.id} className={rowClass}>
-              <label className="relative cursor-pointer" title="Колір">
-                <CategoryBadge category={c} size={36} />
-                <input type="color" className="absolute inset-0 cursor-pointer opacity-0" value={categoryColor(c)} onChange={(e) => run(() => updateCategory(c.id, { color: e.target.value }))} aria-label={`Колір категорії ${c.name}`} />
-              </label>
+              <StyleButton category={c} onClick={() => setStyling(c)} />
               <button type="button" className="flex min-h-11 min-w-0 flex-1 items-center text-left text-[15px]" onClick={() => setRenaming(c.id)}>{c.name}</button>
               <Button variant="icon" aria-label={`Вгору: ${c.name}`} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="up" size={18} /></Button>
               <Button variant="icon" aria-label={`Вниз: ${c.name}`} disabled={i === active.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={18} /></Button>
@@ -151,6 +150,14 @@ export function Settings({ session, categories, metaLoading, onChanged, onImport
           </>
         )}
 
+        {styling && (
+          <CategoryStyleSheet
+            category={styling}
+            onClose={() => setStyling(null)}
+            onSave={async (patch) => { await updateCategory(styling.id, patch); onChanged() }}
+          />
+        )}
+
         <SectionTitle>Резервна копія</SectionTitle>
         <BackupSection onImported={onImported} />
 
@@ -158,6 +165,15 @@ export function Settings({ session, categories, metaLoading, onChanged, onImport
         <ApplePaySection userId={session.user.id} />
       </PageBody>
     </>
+  )
+}
+
+/** Category badge that opens the icon and colour popup. */
+function StyleButton({ category, onClick }: { category: Category; onClick: () => void }) {
+  return (
+    <button type="button" className="press flex-none rounded-[30%]" title="Іконка і колір" aria-label={`Іконка і колір: ${category.name}`} onClick={onClick}>
+      <CategoryBadge category={category} size={36} />
+    </button>
   )
 }
 
