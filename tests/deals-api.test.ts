@@ -109,6 +109,18 @@ describe('акції: запити до магазинів', () => {
     expect((await POST(new Request('https://app/api/deals', { method: 'POST', headers: { authorization: 'Bearer old' } }))).status).toBe(401)
   })
 
+  it('GET (cron) без CRON_SECRET на сервері → 500, нічого не запускає', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://db.example')
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service')
+    vi.stubEnv('CRON_SECRET', '')
+    for (const authorization of ['', 'Bearer ', 'Bearer undefined']) {
+      const res = await GET(new Request('https://app/api/deals', { headers: { authorization } }))
+      expect(res.status).toBe(500)
+      expect((await res.json()).error).toContain('CRON_SECRET')
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('GET (cron): перевіряє CRON_SECRET і працює з ключем service_role', async () => {
     vi.stubEnv('VITE_SUPABASE_URL', 'https://db.example')
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service')

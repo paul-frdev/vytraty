@@ -1,8 +1,8 @@
 // Vercel Function: акції на товари зі списку стеження.
 //
 // GET  /api/deals — щоденний запуск з Vercel Cron (див. vercel.json): шукає всі товари
-//      всіх користувачів і зберігає знайдені ціни в watch_items. Потрібен SUPABASE_SERVICE_ROLE_KEY;
-//      якщо задано CRON_SECRET, Vercel сам додає заголовок Authorization: Bearer <CRON_SECRET>.
+//      всіх користувачів і зберігає знайдені ціни в watch_items. Потрібні SUPABASE_SERVICE_ROLE_KEY
+//      і CRON_SECRET: Vercel сам додає заголовок Authorization: Bearer <CRON_SECRET>.
 // POST /api/deals — «Оновити зараз» для одного користувача
 //      (Authorization: Bearer <access token сесії Supabase>). Працює з правами користувача (RLS).
 //
@@ -187,7 +187,9 @@ async function refresh(rows: WatchRow[], key: string, token: string): Promise<nu
 
 export async function GET(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET
-  if (secret && request.headers.get('authorization') !== `Bearer ${secret}`) return json(401, { error: 'unauthorized' })
+  // Без секрету адреса була б відкрита для всіх, тому запуск не виконується, доки його не задано.
+  if (!secret) return json(500, { error: 'Сервер не налаштовано: немає CRON_SECRET.' })
+  if (request.headers.get('authorization') !== `Bearer ${secret}`) return json(401, { error: 'unauthorized' })
   if (!supabaseUrl() || !serviceKey()) return json(500, { error: 'Сервер не налаштовано: немає VITE_SUPABASE_URL або SUPABASE_SERVICE_ROLE_KEY.' })
   try {
     const rows = await rest<WatchRow[]>('/rest/v1/watch_items?select=id,query', serviceKey(), serviceKey())

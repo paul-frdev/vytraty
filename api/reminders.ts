@@ -2,12 +2,12 @@
 //
 // GET  /api/reminders — щоденний запуск з Vercel Cron (див. vercel.json):
 //      записує списання, що настали, і надсилає push-нагадування.
-//      Якщо задано CRON_SECRET, Vercel сам додає заголовок Authorization: Bearer <CRON_SECRET>.
+//      Потрібен CRON_SECRET: Vercel сам додає заголовок Authorization: Bearer <CRON_SECRET>.
 // POST /api/reminders — тестове сповіщення на пристрої користувача
 //      (Authorization: Bearer <access token сесії Supabase>).
 //
-// Змінні середовища: SUPABASE_SERVICE_ROLE_KEY, VAPID_PRIVATE_KEY,
-// VITE_VAPID_PUBLIC_KEY (або VAPID_PUBLIC_KEY), необов'язково CRON_SECRET і VAPID_SUBJECT.
+// Змінні середовища: SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET, VAPID_PRIVATE_KEY,
+// VITE_VAPID_PUBLIC_KEY (або VAPID_PUBLIC_KEY), необов'язково VAPID_SUBJECT.
 
 import { sendNotification, setVapidDetails } from 'web-push'
 
@@ -86,7 +86,9 @@ async function deliver(items: { userId: string; notice: Notice }[], origin: stri
 
 export async function GET(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET
-  if (secret && request.headers.get('authorization') !== `Bearer ${secret}`) return json(401, { error: 'unauthorized' })
+  // Без секрету адреса була б відкрита для всіх, тому запуск не виконується, доки його не задано.
+  if (!secret) return json(500, { error: 'Сервер не налаштовано: немає CRON_SECRET.' })
+  if (request.headers.get('authorization') !== `Bearer ${secret}`) return json(401, { error: 'unauthorized' })
   if (!supabaseUrl() || !serviceKey()) return json(500, { error: 'Сервер не налаштовано: немає SUPABASE_SERVICE_ROLE_KEY.' })
 
   // Records due payments even when push is not set up yet.
