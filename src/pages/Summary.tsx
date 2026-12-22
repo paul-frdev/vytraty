@@ -12,9 +12,9 @@ import { byCategory, compareMonths, totalKop } from '../lib/stats'
 import type { Category } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
-interface Props { categories: Category[]; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number }
+interface Props { categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number }
 
-export function Summary({ categories, ym, onYmChange, reloadKey }: Props) {
+export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey }: Props) {
   const prevYm = shiftYM(ym, -1)
   const cur = useMonthExpenses(ym, reloadKey)
   const prev = useMonthExpenses(prevYm, reloadKey)
@@ -45,12 +45,13 @@ export function Summary({ categories, ym, onYmChange, reloadKey }: Props) {
       <PageHeader>
         <MonthSwitcher ym={ym} onChange={onYmChange} />
       </PageHeader>
-      {loading && total === 0 ? <SummarySkeleton /> : (
+      {catsLoading || (loading && total === 0) ? <SummarySkeleton /> : (
       <PageBody gap>
         <ErrorText>{cur.error || prev.error}</ErrorText>
         <Card as="section" padded>
           <span className="text-[13px] text-muted">Витрачено за місяць</span>
           <span className="text-[32px] font-bold">{formatKop(shownTotal)}</span>
+          {loading && <Skeleton className="h-4 w-64 max-w-full" />}
           {!loading && prevTotal === 0 && <span className="text-[13px] text-muted">За {prevName} витрат немає, порівнювати нема з чим.</span>}
           {!loading && prevTotal > 0 && diff === 0 && <span className="text-[13px] text-muted">Стільки ж, скільки за {prevName}.</span>}
           {!loading && prevTotal > 0 && diff !== 0 && (

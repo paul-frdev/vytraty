@@ -19,9 +19,9 @@ import { restoreExpense, withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
 
-interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; dataVersion: number; watch: WatchItem[]; onOpenDeals: () => void }
+interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void }
 
-export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion, watch, onOpenDeals }: Props) {
+export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion, watch, onOpenDeals }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [allTime, setAllTime] = useState(false)
@@ -48,6 +48,8 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
     }
   }
   const { expenses, loading, error } = useMonthExpenses(ym, dataVersion)
+  // Rows need their category names, so the list waits for both.
+  const listLoading = catsLoading || (loading && expenses.length === 0)
 
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const monthTotal = useCountUp(expenses.reduce((s, e) => s + e.amount_kop, 0))
@@ -93,6 +95,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
   const perDay = overall && recurring && isCurrentMonth && !loading && !error
     ? dailyAllowance(overall.monthly_limit_kop, totalKop(expenses), plannedThisMonth(recurring, expenses), monthDays - passed + 1).perDay
     : 0
+  const perDayLoading = overall && isCurrentMonth && !error && (loading || !recurring)
 
   return (
     <>
@@ -101,6 +104,7 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
           {loading && expenses.length === 0
             ? <Skeleton className="mt-1.5 mb-1 h-7 w-36" />
             : <div className="mt-0.5 text-[26px] font-bold">{formatKop(monthTotal)}</div>}
+          {perDayLoading && <Skeleton className="my-1 h-4 w-32" />}
           {perDay >= 100 && (
             <button type="button" onClick={onOpenBudget} className="-my-1 min-h-8 px-3 text-[13px] text-muted">
               Можна <b className="font-semibold text-accent">{formatWhole(perDay)}</b> {passed < monthDays ? 'на день' : 'сьогодні'}
@@ -135,18 +139,19 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
           <div className="flex items-center gap-2">
             <Chip on={!allTime} onClick={() => setAllTime(false)}>Цей місяць</Chip>
             <Chip on={allTime} onClick={() => setAllTime(true)}>За весь час</Chip>
-            {!allLoading && <span className="ml-auto text-[13px] text-muted whitespace-nowrap">{visible.length} · {formatKop(visibleTotal)}</span>}
+            {!allLoading && !listLoading && <span className="ml-auto text-[13px] text-muted whitespace-nowrap">{visible.length} · {formatKop(visibleTotal)}</span>}
           </div>
         )}
         <div className="scrollbar-none flex gap-2 overflow-x-auto">
           <Chip on={filter === null} onClick={() => setFilter(null)}>Усі</Chip>
+          {catsLoading && <ChipsSkeleton />}
           {usedCats.map((c) => (
             <Chip key={c.id} on={filter === c.id} onClick={() => setFilter(filter === c.id ? null : c.id)}>{c.name}</Chip>
           ))}
         </div>
       </PageHeader>
 
-      {loading && expenses.length === 0 ? <ExpenseListSkeleton /> : (
+      {listLoading ? <ExpenseListSkeleton /> : (
         <PageBody>
           {isCurrentMonth && <DealsCard items={watch} onOpen={onOpenDeals} />}
           <ErrorText>{error || undoError || (searchAll ? allRows?.error : '')}</ErrorText>
@@ -218,6 +223,11 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
       )}
     </>
   )
+}
+
+/** Placeholder for the category filter pills. */
+export function ChipsSkeleton() {
+  return [80, 64, 72, 88].map((w) => <Skeleton key={w} className="h-9 flex-none rounded-full" style={{ width: w }} />)
 }
 
 /** Placeholder for the month list: two day groups of expense rows. */

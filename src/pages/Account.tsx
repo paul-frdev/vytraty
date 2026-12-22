@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Icon } from '../components/Icon'
 import { Button, Card, ErrorText, FieldError, Input, PageBody, PageHeader, PageTitle, SectionTitle, Skeleton } from '../components/ui'
-import { rowClass } from '../components/styles'
+import { cn, rowClass } from '../components/styles'
 import { nameSchema, passwordSchema, type NameForm, type PasswordForm } from '../lib/schemas'
 import { supabase } from '../lib/supabase'
 import { DELETE_WORD, deleteAccount, deleteConfirmed } from '../lib/account'
@@ -17,9 +17,10 @@ export function displayName(user: User): string {
 
 export function Avatar({ user, size = 48 }: { user: User; size?: number }) {
   const [broken, setBroken] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const url = (user.user_metadata?.avatar_url || user.user_metadata?.picture) as string | undefined
   if (url && !broken) {
-    return <img className="flex-none rounded-full object-cover" src={url} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+    return <img className={cn('flex-none rounded-full object-cover', !loaded && 'animate-pulse bg-skeleton')} onLoad={() => setLoaded(true)} src={url} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
   }
   return (
     <span className="inline-flex flex-none items-center justify-center rounded-full bg-accent font-bold text-white" style={{ width: size, height: size, fontSize: size * 0.42 }} aria-hidden="true">

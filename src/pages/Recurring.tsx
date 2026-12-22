@@ -17,6 +17,7 @@ import { confirmDialog } from '../lib/confirm'
 
 interface Props {
   categories: Category[]
+  catsLoading: boolean
   recurring: RecurringPayment[] | null // null while loading
   onBack: () => void
   onChanged: () => void // reload the list
@@ -32,7 +33,7 @@ const REMIND_OPTIONS: { id: RecurringForm['remind']; label: string }[] = [
   { id: '7', label: 'За тиждень' },
 ]
 
-export function Recurring({ categories, recurring, onBack, onChanged, onPosted }: Props) {
+export function Recurring({ categories, catsLoading, recurring, onBack, onChanged, onPosted }: Props) {
   const [sheet, setSheet] = useState<{ item?: RecurringPayment } | null>(null)
   const byId = new Map(categories.map((c) => [c.id, c]))
   const active = (recurring ?? []).filter((r) => r.active)
@@ -71,7 +72,7 @@ export function Recurring({ categories, recurring, onBack, onChanged, onPosted }
       <PageBody gap>
         <p className="m-0 text-[13px] text-muted">Підписки, оренда, комуналка: у день списання платіж сам записується витратою, а перед ним приходить нагадування.</p>
 
-        {recurring === null ? (
+        {recurring === null || catsLoading ? (
           <Card>
             <Loading>
               {[0, 1, 2].map((i) => (

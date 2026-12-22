@@ -68,7 +68,7 @@ export function Chip({ on, className, ...rest }: ButtonHTMLAttributes<HTMLButton
 
 /** Grey placeholder block shown while data loads. Size it with Tailwind classes. */
 export function Skeleton({ className, style }: { className?: string; style?: React.CSSProperties }) {
-  return <span aria-hidden="true" style={style} className={cn('block animate-pulse rounded-md bg-surface-2', className)} />
+  return <span aria-hidden="true" style={style} className={cn('block animate-pulse rounded-md bg-skeleton', className)} />
 }
 
 /** Wraps a group of skeletons so screen readers hear "loading" once. */

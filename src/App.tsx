@@ -9,7 +9,7 @@ import { readCache, writeCache } from './lib/cache'
 import { isConfigured } from './lib/supabase'
 import type { Budget as BudgetRow, Category, RecurringPayment, WatchItem } from './lib/types'
 import { useSession } from './lib/useSession'
-import { ExpenseListSkeleton, Expenses } from './pages/Expenses'
+import { ChipsSkeleton, ExpenseListSkeleton, Expenses } from './pages/Expenses'
 import { PageHeader, Skeleton } from './components/ui'
 import { Login } from './pages/Login'
 import { Budget } from './pages/Budget'
@@ -40,8 +40,8 @@ function Shell({ session }: { session: Session }) {
   const [showRecurring, setShowRecurring] = useState(openedFromReminder)
   const [showDeals, setShowDeals] = useState(false)
   // Watched products with today's prices, for the «Акції сьогодні» card. Errors are ignored: before migration 0007 there is no list.
-  const [watch, setWatch] = useState<WatchItem[]>(() => readCache<WatchItem[]>('watch') ?? [])
-  useEffect(() => { listWatch().then((w) => { setWatch(w); writeCache('watch', w) }, () => {}) }, [])
+  const [watch, setWatch] = useState<WatchItem[] | null>(() => readCache<WatchItem[]>('watch') ?? null) // null while loading
+  useEffect(() => { listWatch().then((w) => { setWatch(w); writeCache('watch', w) }, () => setWatch((cur) => cur ?? [])) }, [])
   const [recurring, setRecurring] = useState<RecurringPayment[] | null>(() => readCache<RecurringPayment[]>('recurring') ?? null)
   const [ym, setYm] = useState<YM>(currentYM)
   // The copies saved on the device are shown at once (and offline) until fresh data arrives.
@@ -108,12 +108,12 @@ function Shell({ session }: { session: Session }) {
       {refused > 0 && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">Сервер не прийняв зміни ({refused}). Вони позначені в списку витрат: відкрийте, щоб виправити або видалити.</p>}
       {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Показано дані, збережені на пристрої. Зміни надішлються, коли зв'язок повернеться.</p>}
       <div className={contentClass} key={showRecurring ? 'recurring' : showDeals ? 'deals' : tab}>
-        {tab === 'expenses' && <Expenses categories={categories} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} />}
-        {tab === 'summary' && <Summary categories={categories} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
+        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} />}
+        {tab === 'summary' && <Summary categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
-        {tab === 'settings' && showRecurring && <Recurring categories={categories} recurring={recurring} onBack={() => setShowRecurring(false)} onChanged={reloadRecurring} onPosted={bump} />}
+        {tab === 'settings' && showRecurring && <Recurring categories={categories} catsLoading={!catsLoaded} recurring={recurring} onBack={() => setShowRecurring(false)} onChanged={reloadRecurring} onPosted={bump} />}
         {tab === 'settings' && showDeals && <Deals onBack={() => setShowDeals(false)} onChanged={setWatch} />}
-        {tab === 'settings' && !showRecurring && !showDeals && <Settings session={session} categories={categories} metaLoading={metaLoading} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} recurringCount={recurring?.filter((r) => r.active).length ?? null} onOpenRecurring={openRecurring} onOpenDeals={() => setShowDeals(true)} />}
+        {tab === 'settings' && !showRecurring && !showDeals && <Settings session={session} categories={categories} catsLoading={!catsLoaded} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} recurringCount={recurring?.filter((r) => r.active).length ?? null} onOpenRecurring={openRecurring} onOpenDeals={() => setShowDeals(true)} />}
       </div>
       <TabBar tab={tab} onChange={changeTab} />
       <ConfirmHost />
@@ -132,7 +132,7 @@ function AppSkeleton() {
         <PageHeader>
           <div className="flex flex-col items-center gap-2 py-1"><Skeleton className="h-4 w-28" /><Skeleton className="h-7 w-36" /></div>
           <Skeleton className="h-11 w-full rounded-xl" />
-          <div className="flex gap-2">{[14, 20, 16, 18].map((w) => <Skeleton key={w} className="h-9 rounded-full" style={{ width: w * 4 }} />)}</div>
+          <div className="flex gap-2 overflow-hidden"><Skeleton className="h-9 w-14 flex-none rounded-full" /><ChipsSkeleton /></div>
         </PageHeader>
         <ExpenseListSkeleton />
       </div>

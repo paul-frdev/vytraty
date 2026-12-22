@@ -7,6 +7,7 @@
   --bg: #f8fafc;
   --surface: #ffffff;
   --surface-2: #f1f5f9;
+  --skeleton: #dbe3ec;
   --line: #e2e8f0;
   --line-strong: #cbd5e1;
   --ink: #0f172a;
@@ -22,6 +23,7 @@
     --bg: #0b1120;
     --surface: #111827;
     --surface-2: #1f2937;
+    --skeleton: #334155;
     --line: #1f2937;
     --line-strong: #374151;
     --ink: #f1f5f9;
@@ -37,6 +39,7 @@
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-skeleton: var(--skeleton);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);

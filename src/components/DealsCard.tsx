@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from './Icon'
 import { cn } from './styles'
+import { Loading, Skeleton } from './ui'
 import { discountPercent, STORE_NAMES, topDeals } from '../lib/deals'
 import { formatKop } from '../lib/money'
 import type { WatchItem } from '../lib/types'
@@ -11,9 +12,10 @@ function readCollapsed(): boolean {
   try { return localStorage.getItem(COLLAPSED_KEY) === '1' } catch { return false }
 }
 
-/** «Акції сьогодні» on the main screen: up to 3 watched products on sale. Hidden when there are none. */
-export function DealsCard({ items, onOpen }: { items: WatchItem[]; onOpen: () => void }) {
+/** «Акції сьогодні» on the main screen: up to 3 watched products on sale. Hidden when there are none; `items` is null while loading. */
+export function DealsCard({ items, onOpen }: { items: WatchItem[] | null; onOpen: () => void }) {
   const [collapsed, setCollapsed] = useState(readCollapsed)
+  if (items === null) return <DealsSkeleton rows={collapsed ? 0 : 2} />
   const deals = topDeals(items)
   if (deals.length === 0) return null
   const onSale = topDeals(items, Infinity).length
@@ -51,5 +53,19 @@ export function DealsCard({ items, onOpen }: { items: WatchItem[]; onOpen: () =>
         </button>
       ))}
     </section>
+  )
+}
+
+function DealsSkeleton({ rows }: { rows: number }) {
+  return (
+    <Loading className="mb-3 overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="flex items-center gap-2 px-3.5 py-3"><Skeleton className="size-[18px]" /><Skeleton className="h-4 w-32" /></div>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 border-t border-line px-3.5 py-2.5">
+          <span className="flex flex-1 flex-col gap-1.5"><Skeleton className="h-3.5 w-28" /><Skeleton className="h-3 w-44 max-w-full" /></span>
+          <span className="flex flex-col items-end gap-1.5"><Skeleton className="h-4 w-16" /><Skeleton className="h-3 w-8" /></span>
+        </div>
+      ))}
+    </Loading>
   )
 }
