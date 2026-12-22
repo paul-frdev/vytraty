@@ -30,3 +30,6 @@ export const rowClass = 'flex items-center gap-2 border-b border-line px-3 py-2 
 /** Colours for budget warnings ("close to the limit" / "over the limit"). */
 export const warnTone = 'border-amber-300 bg-amber-50 text-amber-900'
 export const overTone = 'border-red-300 bg-red-50 text-red-900'
+
+/** Colour of a change against last month: spending more is amber, less is green. */
+export const diffTone = (diff: number) => (diff > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400')

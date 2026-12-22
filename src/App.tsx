@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
 import { ConfirmHost } from './components/ConfirmDialog'
 import { listBudgets, listCategories, listRecurring, listWatch, postDueRecurring } from './lib/api'
@@ -9,11 +9,13 @@ import { readCache, writeCache } from './lib/cache'
 import { isConfigured } from './lib/supabase'
 import type { Budget as BudgetRow, Category, RecurringPayment, WatchItem } from './lib/types'
 import { useSession } from './lib/useSession'
-import { ChipsSkeleton, ExpenseListSkeleton, Expenses } from './pages/Expenses'
+import { ExpenseListSkeleton } from './components/ExpenseDays'
+import { ChipsSkeleton, Expenses } from './pages/Expenses'
 import { PageHeader, Skeleton } from './components/ui'
 import { Login } from './pages/Login'
 import { Budget } from './pages/Budget'
 import { Settings } from './pages/Settings'
+import { CategoryDetail } from './pages/CategoryDetail'
 import { Summary } from './pages/Summary'
 import { Recurring } from './pages/Recurring'
 import { Deals } from './pages/Deals'
@@ -81,7 +83,13 @@ function Shell({ session }: { session: Session }) {
       .finally(reloadRecurring)
   }, [reloadRecurring, openedFromReminder])
 
-  const changeTab = (t: Tab) => { setTab(t); setShowRecurring(false); setShowDeals(false) }
+  // A category opened from «Підсумки» starts at the top; going back returns to the same place in the list.
+  const [summaryCategory, setSummaryCategory] = useState<string | null>(null)
+  const summaryScroll = useRef(0)
+  const openCategory = (id: string) => { summaryScroll.current = window.scrollY; setSummaryCategory(id) }
+  useLayoutEffect(() => { window.scrollTo(0, summaryCategory ? 0 : summaryScroll.current) }, [summaryCategory])
+
+  const changeTab = (t: Tab) => { summaryScroll.current = 0; setSummaryCategory(null); setTab(t); setShowRecurring(false); setShowDeals(false) }
   const openRecurring = () => { setTab('settings'); setShowRecurring(true) }
   const openDeals = () => { setTab('settings'); setShowRecurring(false); setShowDeals(true) }
 
@@ -107,9 +115,10 @@ function Shell({ session }: { session: Session }) {
       {error && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">{error}</p>}
       {refused > 0 && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">Сервер не прийняв зміни ({refused}). Вони позначені в списку витрат: відкрийте, щоб виправити або видалити.</p>}
       {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Показано дані, збережені на пристрої. Зміни надішлються, коли зв'язок повернеться.</p>}
-      <div className={contentClass} key={showRecurring ? 'recurring' : showDeals ? 'deals' : tab}>
+      <div className={contentClass} key={showRecurring ? 'recurring' : showDeals ? 'deals' : summaryCategory ? 'category' : tab}>
         {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} />}
-        {tab === 'summary' && <Summary categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} />}
+        {tab === 'summary' && summaryCategory && <CategoryDetail categoryId={summaryCategory} categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onBack={() => setSummaryCategory(null)} onSaved={bump} />}
+        {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
         {tab === 'settings' && showRecurring && <Recurring categories={categories} catsLoading={!catsLoaded} recurring={recurring} onBack={() => setShowRecurring(false)} onChanged={reloadRecurring} onPosted={bump} />}
         {tab === 'settings' && showDeals && <Deals onBack={() => setShowDeals(false)} onChanged={setWatch} />}
