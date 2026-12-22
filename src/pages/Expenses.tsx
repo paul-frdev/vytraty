@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CategoryBadge } from '../components/CategoryBadge'
-import { withIcon } from '../lib/categoryIcons'
-import { ExpenseSheet } from '../components/ExpenseSheet'
+import { ExpenseDays, ExpenseListSkeleton } from '../components/ExpenseDays'
 import { Icon } from '../components/Icon'
+import { useExpenseEditor } from '../components/useExpenseEditor'
 import { MonthSwitcher } from '../components/MonthSwitcher'
-import { Card, Chip, ErrorText, Loading, PageBody, PageHeader, Skeleton, Toast } from '../components/ui'
+import { Chip, ErrorText, PageBody, PageHeader, Skeleton } from '../components/ui'
 import { cn, overTone, warnTone } from '../components/styles'
-import { dayTitle, periodTitle } from '../lib/dates'
 import { currentYM, monthProgress, type YM } from '../lib/month'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { formatKop, formatWhole } from '../lib/money'
@@ -15,7 +13,7 @@ import type { Budget, Category, Expense, RecurringPayment, WatchItem } from '../
 import { DealsCard } from '../components/DealsCard'
 import { dueLabel, plannedThisMonth, upcoming } from '../lib/recurring'
 import { dailyAllowance, totalKop } from '../lib/stats'
-import { restoreExpense, withPending } from '../lib/offline'
+import { withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
 
@@ -26,27 +24,6 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
   const [query, setQuery] = useState('')
   const [allTime, setAllTime] = useState(false)
   const [allRows, setAllRows] = useState<{ version: number; rows: Expense[] | null; error: string } | null>(null)
-  const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null)
-  const [deleted, setDeleted] = useState<Expense | null>(null)
-  const [undoError, setUndoError] = useState('')
-  // «Повернути» stays for a few seconds after a delete.
-  useEffect(() => {
-    if (!deleted) return
-    const t = setTimeout(() => setDeleted(null), 6000)
-    return () => clearTimeout(t)
-  }, [deleted])
-
-  async function undoDelete() {
-    if (!deleted) return
-    const e = deleted
-    setDeleted(null)
-    try {
-      await restoreExpense(e)
-      onSaved()
-    } catch (err) {
-      setUndoError((err as Error).message)
-    }
-  }
   const { expenses, loading, error } = useMonthExpenses(ym, dataVersion)
   // Rows need their category names, so the list waits for both.
   const listLoading = catsLoading || (loading && expenses.length === 0)
@@ -75,16 +52,9 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
   })
   const visibleTotal = visible.reduce((s, e) => s + e.amount_kop, 0)
 
-  const days: { date: string; total: number; items: Expense[] }[] = []
-  for (const e of visible) {
-    const last = days[days.length - 1]
-    if (last && last.date === e.spent_on) { last.items.push(e); last.total += e.amount_kop }
-    else days.push({ date: e.spent_on, total: e.amount_kop, items: [e] })
-  }
-
   const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => e.category_id === c.id))
   const alerts = budgetAlerts(budgets, expenses, byId)
-  const lastCategoryId = expenses[0]?.category_id ?? null
+  const editor = useExpenseEditor({ categories, lastCategoryId: expenses[0]?.category_id ?? null, onSaved })
   const soon = upcoming(recurring ?? [])
   const now = currentYM()
   const isCurrentMonth = ym.y === now.y && ym.m === now.m
@@ -154,9 +124,9 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
       {listLoading ? <ExpenseListSkeleton /> : (
         <PageBody>
           {isCurrentMonth && <DealsCard items={watch} onOpen={onOpenDeals} />}
-          <ErrorText>{error || undoError || (searchAll ? allRows?.error : '')}</ErrorText>
+          <ErrorText>{error || editor.error || (searchAll ? allRows?.error : '')}</ErrorText>
           {allLoading && <ExpenseListSkeleton />}
-          {days.length === 0 && !allLoading && (
+          {visible.length === 0 && !allLoading && (
             <div className="px-4 py-8 text-center text-muted">
               <p>{matches || expenses.length ? 'Нічого не знайдено.' : 'Цього місяця витрат ще немає. Натисніть «+», щоб додати першу.'}</p>
               {matches && !allTime && (
@@ -164,63 +134,20 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
               )}
             </div>
           )}
-          {days.map((d) => (
-            <section key={d.date}>
-              <div className="flex justify-between px-1 pt-3 pb-1.5 text-[13px] font-medium text-muted"><span>{dayTitle(d.date)}</span><span>{formatKop(d.total)}</span></div>
-              <Card>
-                {d.items.map((e) => {
-                  const c = byId.get(e.category_id ?? '')
-                  return (
-                    <button
-                      key={e.id}
-                      type="button"
-                      onClick={() => setSheet({ expense: e })}
-                      className="flex w-full items-center gap-3 border-b border-line px-3.5 py-3 text-left transition-colors last:border-b-0 active:bg-surface-2"
-                    >
-                      <CategoryBadge category={withIcon(c, e.icon)} />
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="text-[15px] font-medium">{c?.name ?? 'Без категорії'}</span>
-                        {e.pendingError
-                          ? <span className="text-[13px] text-danger">Не надіслано: {e.pendingError}</span>
-                          : e.pending && <span className="text-[13px] text-amber-700">Очікує інтернету</span>}
-                        {e.recurring_id && <span className="text-[13px] text-accent">Регулярний платіж</span>}
-                        {(e.period_end || e.comment) && (
-                          <span className="truncate text-[13px] text-muted">{[e.period_end && `За ${periodTitle(e.spent_on, e.period_end)}`, e.comment].filter(Boolean).join(' · ')}</span>
-                        )}
-                      </span>
-                      <span className="text-[15px] font-semibold whitespace-nowrap">{formatKop(e.amount_kop)}</span>
-                    </button>
-                  )
-                })}
-              </Card>
-            </section>
-          ))}
+          <ExpenseDays expenses={visible} byId={byId} onOpen={editor.open} />
         </PageBody>
       )}
 
       <button
         type="button"
         aria-label="Додати витрату"
-        onClick={() => setSheet({})}
+        onClick={() => editor.open()}
         className="press fixed right-5 bottom-[calc(var(--tabbar-h)+20px+env(safe-area-inset-bottom))] z-[4] flex size-15 animate-fab-in items-center justify-center rounded-full bg-accent text-white shadow-[0_6px_16px_rgba(15,118,110,0.35)] active:scale-92 lg:right-[calc(50%-320px)]"
       >
         <Icon name="plus" size={28} />
       </button>
 
-      {deleted && (
-        <Toast key={deleted.id} action="Повернути" onAction={undoDelete}>Витрату {formatKop(deleted.amount_kop)} видалено</Toast>
-      )}
-
-      {sheet && (
-        <ExpenseSheet
-          categories={categories}
-          expense={sheet.expense}
-          lastCategoryId={lastCategoryId}
-          onClose={() => setSheet(null)}
-          onSaved={() => { setSheet(null); onSaved() }}
-          onDeleted={(e) => { setSheet(null); setUndoError(''); setDeleted(e); onSaved() }}
-        />
-      )}
+      {editor.ui}
     </>
   )
 }
@@ -228,28 +155,6 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
 /** Placeholder for the category filter pills. */
 export function ChipsSkeleton() {
   return [80, 64, 72, 88].map((w) => <Skeleton key={w} className="h-9 flex-none rounded-full" style={{ width: w }} />)
-}
-
-/** Placeholder for the month list: two day groups of expense rows. */
-export function ExpenseListSkeleton() {
-  return (
-    <Loading className="flex flex-col gap-1 px-4 pt-2">
-      {[3, 2].map((rows, g) => (
-        <section key={g}>
-          <div className="flex justify-between px-1 pt-3 pb-1.5"><Skeleton className="h-3.5 w-28" /><Skeleton className="h-3.5 w-16" /></div>
-          <Card>
-            {Array.from({ length: rows }, (_, i) => (
-              <div key={i} className="flex items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0">
-                <Skeleton className="size-10 flex-none rounded-[30%]" />
-                <span className="flex flex-1 flex-col gap-1.5"><Skeleton className="h-4 w-24" /><Skeleton className="h-3 w-40 max-w-full" /></span>
-                <Skeleton className="h-4 w-16" />
-              </div>
-            ))}
-          </Card>
-        </section>
-      ))}
-    </Loading>
-  )
 }
 
 function budgetAlerts(budgets: Budget[], expenses: Expense[], byId: Map<string, Category>) {

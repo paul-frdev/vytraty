@@ -1,20 +1,21 @@
 import { useMemo } from 'react'
 import { Donut } from '../components/Donut'
+import { Icon } from '../components/Icon'
+import { MonthDiff } from '../components/MonthDiff'
 import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Card, ErrorText, Loading, PageBody, PageHeader, Skeleton } from '../components/ui'
-import { cn } from '../components/styles'
-import { monthTitle } from '../lib/dates'
+import { cn, diffTone } from '../components/styles'
 import { shiftYM, type YM } from '../lib/month'
 import { formatKop } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import { categoryColor } from '../lib/palette'
-import { byCategory, compareMonths, totalKop } from '../lib/stats'
+import { byCategory, totalKop } from '../lib/stats'
 import type { Category } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
-interface Props { categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number }
+interface Props { categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onOpenCategory: (id: string) => void }
 
-export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey }: Props) {
+export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, onOpenCategory }: Props) {
   const prevYm = shiftYM(ym, -1)
   const cur = useMonthExpenses(ym, reloadKey)
   const prev = useMonthExpenses(prevYm, reloadKey)
@@ -32,13 +33,8 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey }: 
     })
     .sort((a, b) => b.value - a.value)
 
-  const { diff, pct: diffPct } = compareMonths(total, prevTotal)
-  const prevName = monthTitle(prevYm.y, prevYm.m).split(' ')[0].toLowerCase()
   const loading = cur.loading || prev.loading
   const shownTotal = useCountUp(total)
-
-  const up = 'text-amber-700 dark:text-amber-400'
-  const down = 'text-emerald-700 dark:text-emerald-400'
 
   return (
     <>
@@ -52,13 +48,7 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey }: 
           <span className="text-[13px] text-muted">Витрачено за місяць</span>
           <span className="text-[32px] font-bold">{formatKop(shownTotal)}</span>
           {loading && <Skeleton className="h-4 w-64 max-w-full" />}
-          {!loading && prevTotal === 0 && <span className="text-[13px] text-muted">За {prevName} витрат немає, порівнювати нема з чим.</span>}
-          {!loading && prevTotal > 0 && diff === 0 && <span className="text-[13px] text-muted">Стільки ж, скільки за {prevName}.</span>}
-          {!loading && prevTotal > 0 && diff !== 0 && (
-            <span className={cn('text-[13px]', diff > 0 ? up : down)}>
-              {diff > 0 ? '▲' : '▼'} на {formatKop(Math.abs(diff))} ({diffPct}%) {diff > 0 ? 'більше' : 'менше'}, ніж за {prevName} ({formatKop(prevTotal)})
-            </span>
-          )}
+          {!loading && <MonthDiff total={total} prevTotal={prevTotal} prevYm={prevYm} />}
         </Card>
 
         <Card as="section" padded>
@@ -69,12 +59,14 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey }: 
             <>
               <div className="flex w-full items-center gap-4.5">
                 <Donut slices={rows} />
-                <ul className="m-0 flex w-full list-none flex-col gap-1.5 p-0 text-[13px]">
+                <ul className="m-0 flex w-full min-w-0 list-none flex-col p-0 text-[13px]">
                   {rows.slice(0, 6).map((r) => (
-                    <li key={r.id} className="flex items-center gap-2">
-                      <span className="size-2.5 flex-none rounded-[3px]" style={{ background: r.color }} />
-                      <span className="min-w-0 flex-1">{r.label}</span>
-                      <span className="text-muted">{Math.round((r.value / total) * 100)}%</span>
+                    <li key={r.id}>
+                      <button type="button" onClick={() => onOpenCategory(r.id)} className="flex min-h-8 w-full items-center gap-2 rounded-md text-left transition-colors active:bg-surface-2">
+                        <span className="size-2.5 flex-none rounded-[3px]" style={{ background: r.color }} />
+                        <span className="min-w-0 flex-1">{r.label}</span>
+                        <span className="text-muted">{Math.round((r.value / total) * 100)}%</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -83,11 +75,14 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey }: 
                 {rows.map((r) => {
                   const d = r.value - r.prev
                   return (
-                    <li key={r.id} className="flex items-center gap-2 border-t border-line py-2.5 text-sm">
-                      <span className="size-2.5 flex-none rounded-[3px]" style={{ background: r.color }} />
-                      <span className="min-w-0 flex-1">{r.label}</span>
-                      {r.prev > 0 && d !== 0 && <span className={cn('text-[13px]', d > 0 ? up : down)}>{d > 0 ? '+' : '−'}{formatKop(Math.abs(d))}</span>}
-                      <span className="font-semibold whitespace-nowrap">{formatKop(r.value)}</span>
+                    <li key={r.id} className="border-t border-line">
+                      <button type="button" onClick={() => onOpenCategory(r.id)} className="flex min-h-11 w-full items-center gap-2 py-2.5 text-left text-sm transition-colors active:bg-surface-2">
+                        <span className="size-2.5 flex-none rounded-[3px]" style={{ background: r.color }} />
+                        <span className="min-w-0 flex-1">{r.label}</span>
+                        {r.prev > 0 && d !== 0 && <span className={cn('text-[13px]', diffTone(d))}>{d > 0 ? '+' : '−'}{formatKop(Math.abs(d))}</span>}
+                        <span className="font-semibold whitespace-nowrap">{formatKop(r.value)}</span>
+                        <span className="-mr-1 text-muted"><Icon name="right" size={16} /></span>
+                      </button>
                     </li>
                   )
                 })}
