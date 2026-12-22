@@ -15,9 +15,9 @@ import { CATEGORY_COLORS } from '../lib/palette'
 import { categorySchema, type CategoryForm } from '../lib/schemas'
 import type { Category } from '../lib/types'
 
-interface Props { session: Session; categories: Category[]; metaLoading: boolean; onChanged: () => void; onImported: () => void; recurringCount: number | null; onOpenRecurring: () => void; onOpenDeals: () => void }
+interface Props { session: Session; categories: Category[]; catsLoading: boolean; onChanged: () => void; onImported: () => void; recurringCount: number | null; onOpenRecurring: () => void; onOpenDeals: () => void }
 
-export function Settings({ session, categories, metaLoading, onChanged, onImported, recurringCount, onOpenRecurring, onOpenDeals }: Props) {
+export function Settings({ session, categories, catsLoading, onChanged, onImported, recurringCount, onOpenRecurring, onOpenDeals }: Props) {
   const [showAccount, setShowAccount] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [styling, setStyling] = useState<Category | null>(null)
@@ -66,7 +66,9 @@ export function Settings({ session, categories, metaLoading, onChanged, onImport
           <span className="inline-flex size-11 flex-none items-center justify-center rounded-full bg-accent-soft text-accent"><Icon name="repeat" /></span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="text-[17px] font-semibold">Регулярні платежі</span>
-            <span className="truncate text-[13px] text-muted">{recurringCount ? `Активних: ${recurringCount} · підписки, оренда, комуналка` : 'Підписки, оренда, комуналка з нагадуваннями'}</span>
+            {recurringCount === null
+              ? <Skeleton className="my-1 h-3 w-56 max-w-full" />
+              : <span className="truncate text-[13px] text-muted">{recurringCount ? `Активних: ${recurringCount} · підписки, оренда, комуналка` : 'Підписки, оренда, комуналка з нагадуваннями'}</span>}
           </span>
           <span className="text-muted"><Icon name="right" size={18} /></span>
         </button>
@@ -88,7 +90,7 @@ export function Settings({ session, categories, metaLoading, onChanged, onImport
         <p className="m-0 text-[13px] text-muted">Натисніть на назву, щоб перейменувати, а на кружечок, щоб вибрати іконку й колір. Архівовані категорії зникають із форми, але старі витрати їх зберігають.</p>
         <ErrorText>{error}</ErrorText>
         <Card>
-          {metaLoading && (
+          {catsLoading && (
             <Loading>
               {[0, 1, 2, 3, 4].map((i) => (
                 <div key={i} className={rowClass}>

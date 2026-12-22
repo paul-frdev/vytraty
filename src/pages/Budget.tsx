@@ -65,6 +65,9 @@ export function Budget({ categories, budgets, metaLoading, recurring, ym, onYmCh
           {overall ? (
             <>
               <BudgetBar title="Загальний ліміт" budget={overall} spent={spentFor(null)} big onEdit={() => setEditing({ budget: overall, categoryId: null })} />
+              {!recurring && !error && sameYM(ym, currentYM()) && (
+                <div className="mt-1 flex w-full flex-col gap-2 border-t border-line pt-3"><Skeleton className="h-4 w-52" /><Skeleton className="h-3 w-64 max-w-full" /></div>
+              )}
               {recurring && !error && sameYM(ym, currentYM()) && (
                 <DailyHint limit={overall.monthly_limit_kop} spent={spentFor(null)} planned={plannedThisMonth(recurring, expenses)} daysLeft={daysLeft + 1} />
               )}

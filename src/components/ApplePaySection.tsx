@@ -53,7 +53,9 @@ export function ApplePaySection({ userId }: { userId: string }) {
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button onClick={create}>{info ? 'Новий ключ' : 'Створити ключ'}</Button>
+        {info === undefined
+          ? <Skeleton className="h-11 w-36 rounded-xl" />
+          : <Button onClick={create}>{info ? 'Новий ключ' : 'Створити ключ'}</Button>}
         {info && <Button variant="secondary" onClick={revoke}>Вимкнути</Button>}
       </div>
     </Card>

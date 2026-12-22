@@ -112,7 +112,7 @@ export function Deals({ onBack, onChanged }: { onBack: () => void; onChanged?: (
               <span>{onSale > 0 ? `В акції зараз: ${onSale} з ${list.length}` : 'Акцій на ваші товари поки немає'}{lastCheck && ` · ${checkedLabel(lastCheck)}`}</span>
               <Button variant="link" disabled={busy !== null} onClick={refresh}>{busy === 'refresh' ? 'Оновлюю…' : 'Оновити'}</Button>
             </div>
-            {list.map((item) => <WatchCard key={item.id} item={item} onRemove={() => remove(item)} />)}
+            {list.map((item) => <WatchCard key={item.id} item={item} searching={busy !== null && item.offers === null} onRemove={() => remove(item)} />)}
           </>
         )}
 
@@ -124,7 +124,7 @@ export function Deals({ onBack, onChanged }: { onBack: () => void; onChanged?: (
   )
 }
 
-function WatchCard({ item, onRemove }: { item: WatchItem; onRemove: () => void }) {
+function WatchCard({ item, searching, onRemove }: { item: WatchItem; searching: boolean; onRemove: () => void }) {
   const offers = item.offers ?? []
   const best = bestOffer(item.offers)
   return (
@@ -133,11 +133,21 @@ function WatchCard({ item, onRemove }: { item: WatchItem; onRemove: () => void }
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[15px] font-semibold">{item.query}</span>
           <span className="text-[13px] text-muted">
-            {item.offers === null ? 'Ще не перевірено' : best ? (best.old_price_kop ? `Найвигідніше: ${STORE_NAMES[best.store]}, −${discountPercent(best)}%` : `Найдешевше: ${STORE_NAMES[best.store]}`) : 'Не знайдено. Спробуйте коротшу назву.'}
+            {searching ? 'Шукаю ціни…' : item.offers === null ? 'Ще не перевірено' : best ? (best.old_price_kop ? `Найвигідніше: ${STORE_NAMES[best.store]}, −${discountPercent(best)}%` : `Найдешевше: ${STORE_NAMES[best.store]}`) : 'Не знайдено. Спробуйте коротшу назву.'}
           </span>
         </span>
         <Button variant="danger-icon" aria-label={`Прибрати «${item.query}»`} onClick={onRemove}><Icon name="trash" size={18} /></Button>
       </div>
+      {searching && (
+        <Loading label="Шукаю ціни…">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className={cn(rowClass, 'gap-3 px-3.5 py-2.5')}>
+              <span className="flex flex-1 flex-col gap-1.5"><Skeleton className="h-3.5 w-44 max-w-full" /><Skeleton className="h-3 w-20" /></span>
+              <Skeleton className="h-4 w-16" />
+            </div>
+          ))}
+        </Loading>
+      )}
       {offers.map((o) => <OfferRow key={`${o.store}:${o.url}:${o.title}`} offer={o} />)}
     </Card>
   )
