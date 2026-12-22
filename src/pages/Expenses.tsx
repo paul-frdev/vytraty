@@ -7,18 +7,19 @@ import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Card, Chip, ErrorText, Loading, PageBody, PageHeader, Skeleton, Toast } from '../components/ui'
 import { cn, overTone, warnTone } from '../components/styles'
 import { dayTitle, periodTitle } from '../lib/dates'
-import { currentYM, type YM } from '../lib/month'
+import { currentYM, monthProgress, type YM } from '../lib/month'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
-import { formatKop } from '../lib/money'
+import { formatKop, formatWhole } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import type { Budget, Category, Expense, RecurringPayment, WatchItem } from '../lib/types'
 import { DealsCard } from '../components/DealsCard'
-import { dueLabel, upcoming } from '../lib/recurring'
+import { dueLabel, plannedThisMonth, upcoming } from '../lib/recurring'
+import { dailyAllowance, totalKop } from '../lib/stats'
 import { restoreExpense, withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
 
-interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[]; onOpenRecurring: () => void; dataVersion: number; watch: WatchItem[]; onOpenDeals: () => void }
+interface Props { categories: Category[]; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; dataVersion: number; watch: WatchItem[]; onOpenDeals: () => void }
 
 export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion, watch, onOpenDeals }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
@@ -82,9 +83,16 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
   const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => e.category_id === c.id))
   const alerts = budgetAlerts(budgets, expenses, byId)
   const lastCategoryId = expenses[0]?.category_id ?? null
-  const soon = upcoming(recurring)
+  const soon = upcoming(recurring ?? [])
   const now = currentYM()
   const isCurrentMonth = ym.y === now.y && ym.m === now.m
+
+  // «Можна … на день» under the month total: needs an overall limit; hidden once nothing is left (the budget warning says it).
+  const overall = budgets.find((b) => b.category_id === null)
+  const { days: monthDays, passed } = monthProgress(ym)
+  const perDay = overall && recurring && isCurrentMonth && !loading && !error
+    ? dailyAllowance(overall.monthly_limit_kop, totalKop(expenses), plannedThisMonth(recurring, expenses), monthDays - passed + 1).perDay
+    : 0
 
   return (
     <>
@@ -93,6 +101,11 @@ export function Expenses({ categories, budgets, ym, onYmChange, onSaved, onOpenB
           {loading && expenses.length === 0
             ? <Skeleton className="mt-1.5 mb-1 h-7 w-36" />
             : <div className="mt-0.5 text-[26px] font-bold">{formatKop(monthTotal)}</div>}
+          {perDay >= 100 && (
+            <button type="button" onClick={onOpenBudget} className="-my-1 min-h-8 px-3 text-[13px] text-muted">
+              Можна <b className="font-semibold text-accent">{formatWhole(perDay)}</b> {passed < monthDays ? 'на день' : 'сьогодні'}
+            </button>
+          )}
         </MonthSwitcher>
         {alerts.length > 0 && (
           <button

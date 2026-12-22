@@ -26,6 +26,15 @@ export function spentFor(expenses: Pick<Expense, 'amount_kop' | 'category_id'>[]
   return totalKop(expenses.filter((e) => categoryId === null || e.category_id === categoryId))
 }
 
+/**
+ * How much can be spent per day until the month ends, today included, after setting aside `plannedKop`
+ * for payments still to come. `perDay` is 0 when nothing is left; `free` is then zero or negative.
+ */
+export function dailyAllowance(limitKop: number, spentKop: number, plannedKop: number, daysLeft: number): { free: number; perDay: number } {
+  const free = limitKop - spentKop - plannedKop
+  return { free, perDay: free > 0 ? Math.floor(free / Math.max(1, daysLeft)) : 0 }
+}
+
 export type BudgetLevel = 'ok' | 'warn' | 'over'
 
 /** How full a budget is: whole percent, colour level, and what is left (negative when over the limit). */

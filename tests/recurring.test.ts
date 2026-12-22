@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chargesUntil, daysUntil, dueLabel, monthlyKop, recurringDate, resumePatch, upcoming } from '../src/lib/recurring'
+import { chargesUntil, daysUntil, dueLabel, monthlyKop, plannedThisMonth, recurringDate, resumePatch, upcoming } from '../src/lib/recurring'
 import type { RecurringPayment } from '../src/lib/types'
 
 afterEach(() => { vi.useRealTimers() })
@@ -28,6 +28,34 @@ describe('дати регулярних платежів', () => {
     expect(monthlyKop({ amount_kop: 12000, frequency: 'weekly' })).toBe(52000)
     expect(monthlyKop({ amount_kop: 120000, frequency: 'yearly' })).toBe(10000)
     expect(monthlyKop({ amount_kop: 29900, frequency: 'monthly' })).toBe(29900)
+  })
+})
+
+describe('ще спишеться цього місяця', () => {
+  const day = '2026-12-10'
+  it('лише до кінця місяця і лише активні', () => {
+    const list = [
+      payment({ id: 'a', amount_kop: 100, start_date: '2026-12-31', next_due: '2026-12-31' }),
+      payment({ id: 'b', amount_kop: 1000, start_date: '2027-01-01', next_due: '2027-01-01' }),
+      payment({ id: 'c', amount_kop: 10000, start_date: '2026-12-20', next_due: '2026-12-20', active: false }),
+    ]
+    expect(plannedThisMonth(list, [], day)).toBe(100)
+    expect(plannedThisMonth([], [], day)).toBe(0)
+  })
+  it('щотижневий платіж рахується стільки разів, скільки спишеться', () => {
+    const r = payment({ amount_kop: 100, frequency: 'weekly', start_date: '2026-12-01', occurrences: 2, next_due: '2026-12-15' })
+    expect(plannedThisMonth([r], [], day)).toBe(300) // 15, 22, 29
+  })
+  it('сьогоднішнє й прострочене враховано, але не двічі, якщо витрата вже записана', () => {
+    const r = payment({ amount_kop: 100, start_date: day, next_due: day })
+    expect(plannedThisMonth([r], [], day)).toBe(100)
+    expect(plannedThisMonth([r], [{ recurring_id: 'r1', spent_on: day }], day)).toBe(0)
+    expect(plannedThisMonth([r], [{ recurring_id: 'other', spent_on: day }], day)).toBe(100)
+    expect(plannedThisMonth([r], [], '2026-12-15')).toBe(100)
+  })
+  it('списання минулого місяця не входить у цей', () => {
+    const r = payment({ amount_kop: 100, start_date: '2026-11-20', next_due: '2026-11-20' })
+    expect(plannedThisMonth([r], [], day)).toBe(100) // лише 20 грудня
   })
 })
 

@@ -5,6 +5,12 @@ export function formatKop(kop: number): string {
   return `${fmt.format(kop / 100)} ₴`
 }
 
+const wholeFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 })
+/** 125050 → "1 250 ₴": whole hryvnias, rounded down (for "you can spend" hints). */
+export function formatWhole(kop: number): string {
+  return `${wholeFmt.format(Math.floor(kop / 100))} ₴`
+}
+
 /** Text typed on the keypad ("1250,5") → kopiyky (125050). Returns 0 for empty input. */
 export function parseAmount(text: string): number {
   if (!text) return 0
