@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetStatus, budgetWarnings, byCategory, compareMonths, NO_CATEGORY, plural, spentFor, totalKop } from '../src/lib/stats'
+import { budgetStatus, budgetWarnings, byCategory, compareMonths, dailyAllowance, NO_CATEGORY, plural, spentFor, totalKop } from '../src/lib/stats'
 import type { Budget } from '../src/lib/types'
 
 const e = (amount_kop: number, category_id: string | null) => ({ amount_kop, category_id })
@@ -53,6 +53,20 @@ describe('бюджет', () => {
     const budgets = [budget('all', null, 40000), budget('food', 'food', 10000), budget('rent', 'rent', 100000)]
     const w = budgetWarnings(budgets, month)
     expect(w.map((x) => [x.b.id, x.pct])).toEqual([['food', 150], ['all', 90]])
+  })
+})
+
+describe('скільки можна на день', () => {
+  it('залишок мінус майбутні платежі ділиться на дні, що лишилися', () => {
+    expect(dailyAllowance(1000000, 560000, 120000, 10)).toEqual({ free: 320000, perDay: 32000 })
+    expect(dailyAllowance(1000000, 0, 0, 1)).toEqual({ free: 1000000, perDay: 1000000 })
+  })
+  it('копійки округлюються вниз', () => {
+    expect(dailyAllowance(10000, 0, 0, 3).perDay).toBe(3333)
+  })
+  it('коли нічого не лишилось, на день нуль', () => {
+    expect(dailyAllowance(100000, 90000, 10000, 5)).toEqual({ free: 0, perDay: 0 })
+    expect(dailyAllowance(100000, 90000, 30000, 5)).toEqual({ free: -20000, perDay: 0 })
   })
 })
 

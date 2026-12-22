@@ -1,5 +1,5 @@
-import { toIsoDate, today } from './dates'
-import type { Frequency, RecurringPayment } from './types'
+import { monthEnd, monthStart, toIsoDate, today } from './dates'
+import type { Expense, Frequency, RecurringPayment } from './types'
 
 export const FREQUENCIES: { id: Frequency; label: string; every: string }[] = [
   { id: 'monthly', label: 'Щомісяця', every: 'щомісяця' },
@@ -62,6 +62,24 @@ export function upcoming(list: RecurringPayment[]): RecurringPayment[] {
     const days = daysUntil(r.next_due)
     return days >= 0 && days <= r.remind_days_before
   })
+}
+
+/**
+ * What active payments will still take from this month: charges from the month's start to its end that are not
+ * in `expenses` yet. An overdue charge counts too: it is written down only when the app reaches the server.
+ */
+export function plannedThisMonth(list: RecurringPayment[], expenses: Pick<Expense, 'recurring_id' | 'spent_on'>[], from = today()): number {
+  const start = monthStart(from)
+  const end = monthEnd(from)
+  const posted = new Set(expenses.filter((e) => e.recurring_id).map((e) => `${e.recurring_id} ${e.spent_on}`))
+  let sum = 0
+  for (const r of list) {
+    if (!r.active) continue
+    for (let n = r.occurrences, due = r.next_due; due <= end; due = recurringDate(r.start_date, r.frequency, ++n)) {
+      if (due >= start && !posted.has(`${r.id} ${due}`)) sum += r.amount_kop
+    }
+  }
+  return sum
 }
 
 /** Resuming a paused payment skips the charges it missed: the next one is today or later. */
