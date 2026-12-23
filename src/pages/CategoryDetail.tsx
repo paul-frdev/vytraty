@@ -22,9 +22,8 @@ interface Props { categoryId: string; categories: Category[]; catsLoading: boole
 
 /** One category of the month, opened from «Підсумки»: total, stores with their sums, and the expenses. */
 export function CategoryDetail({ categoryId, categories, catsLoading, ym, onYmChange, reloadKey, onBack, onSaved }: Props) {
-  const prevYm = shiftYM(ym, -1)
   const cur = useMonthExpenses(ym, reloadKey)
-  const prev = useMonthExpenses(prevYm, reloadKey)
+  const prev = useMonthExpenses(shiftYM(ym, -1), reloadKey)
   const [store, setStore] = useState<string | null>(null)
   const [allStores, setAllStores] = useState(false)
   const editor = useExpenseEditor({ categories, onSaved })
@@ -68,7 +67,7 @@ export function CategoryDetail({ categoryId, categories, catsLoading, ym, onYmCh
                 : 'Цього місяця витрат у цій категорії немає.'}
             </span>
             <span className="text-[32px] font-bold">{formatKop(shownTotal)}</span>
-            {prev.loading ? <Skeleton className="h-4 w-64 max-w-full" /> : <MonthDiff total={total} prevTotal={totalKop(prev.expenses.filter(mine))} prevYm={prevYm} />}
+            {prev.loading ? <Skeleton className="h-4 w-64 max-w-full" /> : <MonthDiff ym={ym} expenses={expenses} prevExpenses={prev.expenses.filter(mine)} />}
           </Card>
 
           {stores.length > 0 && (

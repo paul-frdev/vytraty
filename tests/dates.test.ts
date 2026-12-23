@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { dayTitle, monthEnd, monthRange, monthStart, monthTitle, periodTitle, toIsoDate } from '../src/lib/dates'
-import { monthProgress, shiftYM } from '../src/lib/month'
+import { dayTitle, firstDaysTitle, monthEnd, monthRange, monthStart, monthTitle, periodTitle, toIsoDate } from '../src/lib/dates'
+import { compareUpToDay, monthProgress, shiftYM } from '../src/lib/month'
 import { parseDate } from '../src/lib/parse'
 
 afterEach(() => { vi.useRealTimers() })
@@ -66,5 +66,32 @@ describe('parseDate (імпорт CSV)', () => {
   })
   it('незрозуміле повертає порожньо', () => {
     for (const s of ['', '31/12/2026', 'вчора', '12.2026']) expect(parseDate(s)).toBe('')
+  })
+})
+
+describe('до якого дня порівнювати з минулим місяцем', () => {
+  const on = (y: number, m: number, d: number) => { vi.useFakeTimers(); vi.setSystemTime(new Date(y, m, d, 12)) }
+  it('поточний місяць: до сьогоднішнього дня', () => {
+    on(2026, 11, 23)
+    expect(compareUpToDay({ y: 2026, m: 11 })).toBe(23)
+  })
+  it('завершений і майбутній місяць порівнюються цілими', () => {
+    on(2026, 11, 23)
+    expect(compareUpToDay({ y: 2026, m: 10 })).toBeNull()
+    expect(compareUpToDay({ y: 2027, m: 0 })).toBeNull()
+  })
+  it('останній день місяця: цілі місяці, навіть якщо минулий довший', () => {
+    on(2026, 10, 30)
+    expect(compareUpToDay({ y: 2026, m: 10 })).toBeNull()
+  })
+  it('минулий місяць коротший: з його останнього дня порівнюється цілим', () => {
+    on(2027, 2, 27)
+    expect(compareUpToDay({ y: 2027, m: 2 })).toBe(27)
+    on(2027, 2, 28)
+    expect(compareUpToDay({ y: 2027, m: 2 })).toBeNull()
+  })
+  it('назва проміжку', () => {
+    expect(firstDaysTitle(2026, 10, 23)).toBe('1–23 листопада')
+    expect(firstDaysTitle(2026, 11, 1)).toBe('1 грудня')
   })
 })

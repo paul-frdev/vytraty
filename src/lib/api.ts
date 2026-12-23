@@ -31,9 +31,25 @@ export async function listExpenses(from: string, to: string): Promise<Expense[]>
   )
 }
 
-/** Every expense of the account, newest first (for searching all months). */
+/**
+ * Every expense of the account, newest first (for searching all months).
+ * Supabase silently cuts a response at its row limit (1000 by default), so this reads on until it has them all.
+ */
 export async function listAllExpenses(): Promise<Expense[]> {
-  return listExpenses('0001-01-01', '9999-12-31')
+  const out: Expense[] = []
+  for (;;) {
+    const { data, error, count } = await supabase
+      .from('expenses')
+      .select('*', { count: 'exact' })
+      .order('spent_on', { ascending: false })
+      .order('created_at', { ascending: false })
+      // Imported rows can share both dates; without a unique last key pages could overlap.
+      .order('id')
+      .range(out.length, out.length + 999)
+    if (error) throw new Error(error.message)
+    out.push(...(data as Expense[]))
+    if (data.length === 0 || (count !== null && out.length >= count)) return out
+  }
 }
 
 export async function listBudgets(): Promise<Budget[]> {

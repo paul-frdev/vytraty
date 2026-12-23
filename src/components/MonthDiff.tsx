@@ -1,13 +1,17 @@
-import { monthTitle } from '../lib/dates'
+import { firstDaysTitle, monthTitle } from '../lib/dates'
 import { formatKop } from '../lib/money'
-import type { YM } from '../lib/month'
-import { compareMonths } from '../lib/stats'
+import { compareUpToDay, shiftYM, type YM } from '../lib/month'
+import { compareMonths, totalKop, upToDay } from '../lib/stats'
+import type { Expense } from '../lib/types'
 import { cn, diffTone } from './styles'
 
-/** One line under a month total: how it compares with the month before. */
-export function MonthDiff({ total, prevTotal, prevYm }: { total: number; prevTotal: number; prevYm: YM }) {
-  const { diff, pct } = compareMonths(total, prevTotal)
-  const prevName = monthTitle(prevYm.y, prevYm.m).split(' ')[0].toLowerCase()
+/** One line under a month total: how it compares with the month before, over the same days while the month is still going. */
+export function MonthDiff({ ym, expenses, prevExpenses }: { ym: YM; expenses: Expense[]; prevExpenses: Expense[] }) {
+  const day = compareUpToDay(ym)
+  const prevYm = shiftYM(ym, -1)
+  const prevTotal = totalKop(upToDay(prevExpenses, day))
+  const { diff, pct } = compareMonths(totalKop(upToDay(expenses, day)), prevTotal)
+  const prevName = day === null ? monthTitle(prevYm.y, prevYm.m).split(' ')[0].toLowerCase() : firstDaysTitle(prevYm.y, prevYm.m, day)
   if (prevTotal === 0) return <span className="text-[13px] text-muted">За {prevName} витрат немає, порівнювати нема з чим.</span>
   if (diff === 0) return <span className="text-[13px] text-muted">Стільки ж, скільки за {prevName}.</span>
   return (

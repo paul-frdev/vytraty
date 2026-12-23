@@ -5,31 +5,32 @@ import { MonthDiff } from '../components/MonthDiff'
 import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Card, ErrorText, Loading, PageBody, PageHeader, Skeleton } from '../components/ui'
 import { cn, diffTone } from '../components/styles'
-import { shiftYM, type YM } from '../lib/month'
+import { compareUpToDay, shiftYM, type YM } from '../lib/month'
 import { formatKop } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import { categoryColor } from '../lib/palette'
-import { byCategory, totalKop } from '../lib/stats'
+import { byCategory, totalKop, upToDay } from '../lib/stats'
 import type { Category } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
 interface Props { categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onOpenCategory: (id: string) => void }
 
 export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, onOpenCategory }: Props) {
-  const prevYm = shiftYM(ym, -1)
   const cur = useMonthExpenses(ym, reloadKey)
-  const prev = useMonthExpenses(prevYm, reloadKey)
+  const prev = useMonthExpenses(shiftYM(ym, -1), reloadKey)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
 
   const total = totalKop(cur.expenses)
-  const prevTotal = totalKop(prev.expenses)
   const curBy = byCategory(cur.expenses)
-  const prevBy = byCategory(prev.expenses)
+  // A month still going is compared over the same days of the month before, like the line under the total.
+  const day = compareUpToDay(ym)
+  const curToDay = byCategory(upToDay(cur.expenses, day))
+  const prevBy = byCategory(upToDay(prev.expenses, day))
 
   const rows = [...curBy.entries()]
     .map(([id, value]) => {
       const c = byId.get(id)
-      return { id, value, prev: prevBy.get(id) ?? 0, label: c?.name ?? 'Без категорії', color: categoryColor(c) }
+      return { id, value, prev: prevBy.get(id) ?? 0, toDay: curToDay.get(id) ?? 0, label: c?.name ?? 'Без категорії', color: categoryColor(c) }
     })
     .sort((a, b) => b.value - a.value)
 
@@ -48,7 +49,7 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, on
           <span className="text-[13px] text-muted">Витрачено за місяць</span>
           <span className="text-[32px] font-bold">{formatKop(shownTotal)}</span>
           {loading && <Skeleton className="h-4 w-64 max-w-full" />}
-          {!loading && <MonthDiff total={total} prevTotal={prevTotal} prevYm={prevYm} />}
+          {!loading && <MonthDiff ym={ym} expenses={cur.expenses} prevExpenses={prev.expenses} />}
         </Card>
 
         <Card as="section" padded>
@@ -73,7 +74,7 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, on
               </div>
               <ul className="m-0 w-full list-none p-0">
                 {rows.map((r) => {
-                  const d = r.value - r.prev
+                  const d = r.toDay - r.prev
                   return (
                     <li key={r.id} className="border-t border-line">
                       <button type="button" onClick={() => onOpenCategory(r.id)} className="flex min-h-11 w-full items-center gap-2 py-2.5 text-left text-sm transition-colors active:bg-surface-2">
