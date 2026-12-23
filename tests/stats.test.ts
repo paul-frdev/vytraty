@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetStatus, budgetWarnings, byCategory, compareMonths, dailyAllowance, NO_CATEGORY, plural, spentFor, totalKop } from '../src/lib/stats'
+import { budgetStatus, budgetWarnings, byCategory, compareMonths, dailyAllowance, NO_CATEGORY, plural, spentFor, totalKop, upToDay } from '../src/lib/stats'
 import type { Budget } from '../src/lib/types'
 
 const e = (amount_kop: number, category_id: string | null) => ({ amount_kop, category_id })
@@ -19,6 +19,11 @@ describe('підсумки місяця', () => {
 })
 
 describe('порівняння з минулим місяцем', () => {
+  it('береться лише частина місяця до вказаного дня включно', () => {
+    const days = ['2026-11-01', '2026-11-23', '2026-11-24', '2026-11-30'].map((spent_on) => ({ spent_on }))
+    expect(upToDay(days, 23)).toEqual(days.slice(0, 2))
+    expect(upToDay(days, null)).toEqual(days)
+  })
   it('більше, менше, стільки ж', () => {
     expect(compareMonths(15000, 10000)).toEqual({ diff: 5000, pct: 50 })
     expect(compareMonths(7500, 10000)).toEqual({ diff: -2500, pct: 25 })

@@ -8,9 +8,10 @@ type Failure = { network: true } | { message: string; code?: string }
 
 export function createFakeSupabase() {
   const tables: Record<string, Row[]> = {}
-  const failures: Failure[] = []
+  const failures: (Failure | null)[] = []
   const calls: { table: string; op: string; payload?: unknown }[] = []
   let seq = 0
+  let maxRows = Infinity
 
   const table = (name: string) => (tables[name] ??= [])
 
@@ -51,7 +52,7 @@ export function createFakeSupabase() {
         return { data: null, error: null }
       }
       const sorted = [...rows].filter(match).sort((a, b) => a.id.localeCompare(b.id))
-      return { data: range ? sorted.slice(range[0], range[1] + 1) : sorted, error: null }
+      return { data: (range ? sorted.slice(range[0], range[1] + 1) : sorted).slice(0, maxRows), error: null, count: sorted.length }
     }
 
     const q = {
@@ -73,8 +74,12 @@ export function createFakeSupabase() {
     client: { from, auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } },
     tables,
     calls,
+    /** Cuts every response at this many rows without an error, like Supabase's «Max rows». */
+    limitRows: (n: number) => { maxRows = n },
+    /** Lets the next request through, so that `failNext` hits the one after it. */
+    passNext: () => failures.push(null),
     failNext: (f: Failure) => failures.push(f),
-    reset() { for (const k of Object.keys(tables)) delete tables[k]; failures.length = 0; calls.length = 0; seq = 0 },
+    reset() { for (const k of Object.keys(tables)) delete tables[k]; failures.length = 0; calls.length = 0; seq = 0; maxRows = Infinity },
   }
 }
 

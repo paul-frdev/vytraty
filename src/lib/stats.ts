@@ -15,6 +15,11 @@ export function byCategory(expenses: Pick<Expense, 'amount_kop' | 'category_id'>
   return m
 }
 
+/** Expenses of a month dated up to `day` inclusive; all of them when `day` is null. */
+export function upToDay<E extends Pick<Expense, 'spent_on'>>(expenses: E[], day: number | null): E[] {
+  return day === null ? expenses : expenses.filter((e) => Number(e.spent_on.slice(8, 10)) <= day)
+}
+
 /** This month vs the previous one: difference in kopiyky and in whole percent (null when there is nothing to compare with). */
 export function compareMonths(total: number, prevTotal: number): { diff: number; pct: number | null } {
   const diff = total - prevTotal

@@ -39,6 +39,11 @@ export function periodTitle(from: string, to: string): string {
 }
 
 const dayFmt = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long' })
+/** The first `day` days of a month: "1–23 листопада", or "1 листопада". */
+export function firstDaysTitle(year: number, month: number, day: number): string {
+  return `${day > 1 ? '1–' : ''}${dayFmt.format(new Date(year, month, day))}`
+}
+
 const dayYearFmt = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' })
 export function dayTitle(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number)
