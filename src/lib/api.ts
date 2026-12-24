@@ -52,6 +52,12 @@ export async function listAllExpenses(): Promise<Expense[]> {
   }
 }
 
+/** Apple Pay purchases that ended up in «Інше» or without a category, of any month (for the card on the main screen). */
+export async function listUnsorted(otherId: string | undefined): Promise<Expense[]> {
+  const q = supabase.from('expenses').select('*').like('comment', '% · Apple Pay%')
+  return check(await (otherId ? q.or(`category_id.eq.${otherId},category_id.is.null`) : q.is('category_id', null)).order('spent_on', { ascending: false }))
+}
+
 export async function listBudgets(): Promise<Budget[]> {
   return check(await supabase.from('budgets').select('id, category_id, monthly_limit_kop, warn_at_percent'))
 }

@@ -2,12 +2,12 @@ import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
 import { ConfirmHost } from './components/ConfirmDialog'
-import { listBudgets, listCategories, listRecurring, listWatch, postDueRecurring } from './lib/api'
+import { listBudgets, listCategories, listRecurring, listUnsorted, listWatch, postDueRecurring } from './lib/api'
 import { currentYM, type YM } from './lib/month'
 import { flushPending, isNetworkError, onPendingChange, onSynced, refusedCount } from './lib/offline'
 import { readCache, writeCache } from './lib/cache'
 import { isConfigured } from './lib/supabase'
-import type { Budget as BudgetRow, Category, RecurringPayment, WatchItem } from './lib/types'
+import type { Budget as BudgetRow, Category, Expense, RecurringPayment, WatchItem } from './lib/types'
 import { useSession } from './lib/useSession'
 import { ExpenseListSkeleton } from './components/ExpenseDays'
 import { ChipsSkeleton, Expenses } from './pages/Expenses'
@@ -19,6 +19,8 @@ import { CategoryDetail } from './pages/CategoryDetail'
 import { Summary } from './pages/Summary'
 import { Recurring } from './pages/Recurring'
 import { Deals } from './pages/Deals'
+import { Unsorted } from './pages/Unsorted'
+import { otherCategory } from './lib/unsorted'
 
 export default function App() {
   const { session, loading } = useSession()
@@ -68,6 +70,19 @@ function Shell({ session }: { session: Session }) {
 
   const bump = () => setDataVersion((v) => v + 1)
 
+  // Apple Pay purchases that ended up in «Інше», for the card on the main screen; null while loading.
+  const [unsorted, setUnsorted] = useState<Expense[] | null>(() => readCache<Expense[]>('unsorted') ?? null)
+  const otherId = otherCategory(categories)?.id
+  useEffect(() => {
+    if (!catsLoaded) return
+    let cancelled = false
+    listUnsorted(otherId).then(
+      (rows) => { if (!cancelled) { setUnsorted(rows); writeCache('unsorted', rows) } },
+      () => { if (!cancelled) setUnsorted((cur) => cur ?? []) },
+    )
+    return () => { cancelled = true }
+  }, [catsLoaded, otherId, dataVersion])
+
   const reloadRecurring = useCallback(() => {
     listRecurring()
       .then((r) => { setRecurring(r); writeCache('recurring', r) })
@@ -89,7 +104,12 @@ function Shell({ session }: { session: Session }) {
   const openCategory = (id: string) => { summaryScroll.current = window.scrollY; setSummaryCategory(id) }
   useLayoutEffect(() => { window.scrollTo(0, summaryCategory ? 0 : summaryScroll.current) }, [summaryCategory])
 
-  const changeTab = (t: Tab) => { summaryScroll.current = 0; setSummaryCategory(null); setTab(t); setShowRecurring(false); setShowDeals(false) }
+  // «Розібрати «Інше»» opens over the main screen or over the category, and goes back to it.
+  const [showUnsorted, setShowUnsorted] = useState(false)
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [showUnsorted])
+  const openUnsorted = () => setShowUnsorted(true)
+
+  const changeTab = (t: Tab) => { setShowUnsorted(false); summaryScroll.current = 0; setSummaryCategory(null); setTab(t); setShowRecurring(false); setShowDeals(false) }
   const openRecurring = () => { setTab('settings'); setShowRecurring(true) }
   const openDeals = () => { setTab('settings'); setShowRecurring(false); setShowDeals(true) }
 
@@ -115,14 +135,16 @@ function Shell({ session }: { session: Session }) {
       {error && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">{error}</p>}
       {refused > 0 && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">Сервер не прийняв зміни ({refused}). Вони позначені в списку витрат: відкрийте, щоб виправити або видалити.</p>}
       {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Показано дані, збережені на пристрої. Зміни надішлються, коли зв'язок повернеться.</p>}
-      <div className={contentClass} key={showRecurring ? 'recurring' : showDeals ? 'deals' : summaryCategory ? 'category' : tab}>
-        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} />}
-        {tab === 'summary' && summaryCategory && <CategoryDetail categoryId={summaryCategory} categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onBack={() => setSummaryCategory(null)} onSaved={bump} />}
+      <div className={contentClass} key={showUnsorted ? 'unsorted' : showRecurring ? 'recurring' : showDeals ? 'deals' : summaryCategory ? 'category' : tab}>
+        {showUnsorted ? <Unsorted categories={categories} catsLoading={!catsLoaded} reloadKey={dataVersion} onBack={() => setShowUnsorted(false)} onSaved={bump} /> : <>
+        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} />}
+        {tab === 'summary' && summaryCategory && <CategoryDetail categoryId={summaryCategory} categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onBack={() => setSummaryCategory(null)} onSaved={bump} onOpenUnsorted={openUnsorted} />}
         {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
         {tab === 'settings' && showRecurring && <Recurring categories={categories} catsLoading={!catsLoaded} recurring={recurring} onBack={() => setShowRecurring(false)} onChanged={reloadRecurring} onPosted={bump} />}
         {tab === 'settings' && showDeals && <Deals onBack={() => setShowDeals(false)} onChanged={setWatch} />}
         {tab === 'settings' && !showRecurring && !showDeals && <Settings session={session} categories={categories} catsLoading={!catsLoaded} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} recurringCount={recurring?.filter((r) => r.active).length ?? null} onOpenRecurring={openRecurring} onOpenDeals={() => setShowDeals(true)} />}
+        </>}
       </div>
       <TabBar tab={tab} onChange={changeTab} />
       <ConfirmHost />

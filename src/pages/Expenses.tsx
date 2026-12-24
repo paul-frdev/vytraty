@@ -11,15 +11,17 @@ import { formatKop, formatWhole } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import type { Budget, Category, Expense, RecurringPayment, WatchItem } from '../lib/types'
 import { DealsCard } from '../components/DealsCard'
+import { UnsortedCard } from '../components/UnsortedCard'
+import { otherCategory } from '../lib/unsorted'
 import { dueLabel, plannedThisMonth, upcoming } from '../lib/recurring'
 import { dailyAllowance, totalKop } from '../lib/stats'
 import { withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
 
-interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void }
+interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void }
 
-export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion, watch, onOpenDeals }: Props) {
+export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [allTime, setAllTime] = useState(false)
@@ -123,6 +125,7 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
 
       {listLoading ? <ExpenseListSkeleton /> : (
         <PageBody>
+          {isCurrentMonth && <UnsortedCard expenses={unsorted} otherId={otherCategory(categories)?.id} onOpen={onOpenUnsorted} />}
           {isCurrentMonth && <DealsCard items={watch} onOpen={onOpenDeals} />}
           <ErrorText>{error || editor.error || (searchAll ? allRows?.error : '')}</ErrorText>
           {allLoading && <ExpenseListSkeleton />}

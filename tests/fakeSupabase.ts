@@ -18,7 +18,7 @@ export function createFakeSupabase() {
   function from(name: string) {
     let op = 'select'
     let payload: unknown
-    let filter: [string, unknown] | null = null
+    let filter: [string, unknown[]] | null = null
     let range: [number, number] | null = null
     let single = false
     let ignoreDuplicates = false
@@ -29,7 +29,7 @@ export function createFakeSupabase() {
       if (f && 'network' in f) throw new TypeError('Failed to fetch')
       if (f) return { data: null, error: f }
       const rows = table(name)
-      const match = (r: Row) => !filter || r[filter[0]] === filter[1]
+      const match = (r: Row) => !filter || filter[1].includes(r[filter[0]])
       if (op === 'insert' || op === 'upsert') {
         const list = (Array.isArray(payload) ? payload : [payload]) as Record<string, unknown>[]
         const added: Row[] = []
@@ -60,7 +60,8 @@ export function createFakeSupabase() {
       order: () => q,
       range: (a: number, b: number) => { range = [a, b]; return q },
       single: () => { single = true; return q },
-      eq: (col: string, v: unknown) => { filter = [col, v]; return q },
+      eq: (col: string, v: unknown) => { filter = [col, [v]]; return q },
+      in: (col: string, v: unknown[]) => { filter = [col, v]; return q },
       insert: (p: unknown) => { op = 'insert'; payload = p; return q },
       upsert: (p: unknown, o?: { ignoreDuplicates?: boolean }) => { op = 'upsert'; payload = p; ignoreDuplicates = !!o?.ignoreDuplicates; return q },
       update: (p: unknown) => { op = 'update'; payload = p; return q },

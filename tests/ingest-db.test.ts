@@ -57,6 +57,16 @@ describe('Apple Pay: вибір категорії (SQL ingest_expense)', () => 
     expect(await ingest({ merchant: 'сільпо', amount: 7000, hint: 'Розваги' })).toMatchObject({ status: 'created', category: 'Їжа' })
   })
 
+  it('розбір «Інше»: після перенесення всіх покупок магазину наступна йде в ту ж категорію', async () => {
+    await ingest({ merchant: 'Аврора', amount: 100 })
+    await ingest({ merchant: 'Аврора', amount: 200 })
+    expect(await ingest({ merchant: 'Аврора', amount: 300, hint: 'Одяг' })).toMatchObject({ category: 'Інше' })
+    await actAs(db, PAVLO)
+    // the same request the app sends (moveExpenses)
+    await db.query(`update public.expenses set category_id = $1 where comment like 'Аврора%'`, [await categoryId(PAVLO, 'Житло')])
+    expect(await ingest({ merchant: 'Аврора', amount: 400 })).toMatchObject({ category: 'Житло' })
+  })
+
   it('архівна категорія не використовується повторно', async () => {
     const first = await ingest({ merchant: 'Rozetka', date: daysAgo(17) })
     await actAs(db, PAVLO)

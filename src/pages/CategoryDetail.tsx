@@ -14,14 +14,15 @@ import { useCountUp } from '../lib/motion'
 import { categoryColor } from '../lib/palette'
 import { NO_CATEGORY, plural, totalKop } from '../lib/stats'
 import type { Category, Expense } from '../lib/types'
+import { isAuto, otherCategory } from '../lib/unsorted'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
 const STORES_SHOWN = 5
 
-interface Props { categoryId: string; categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onBack: () => void; onSaved: () => void }
+interface Props { categoryId: string; categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onBack: () => void; onSaved: () => void; onOpenUnsorted: () => void }
 
 /** One category of the month, opened from «Підсумки»: total, stores with their sums, and the expenses. */
-export function CategoryDetail({ categoryId, categories, catsLoading, ym, onYmChange, reloadKey, onBack, onSaved }: Props) {
+export function CategoryDetail({ categoryId, categories, catsLoading, ym, onYmChange, reloadKey, onBack, onSaved, onOpenUnsorted }: Props) {
   const cur = useMonthExpenses(ym, reloadKey)
   const prev = useMonthExpenses(shiftYM(ym, -1), reloadKey)
   const [store, setStore] = useState<string | null>(null)
@@ -33,6 +34,8 @@ export function CategoryDetail({ categoryId, categories, catsLoading, ym, onYmCh
   const mine = (e: Expense) => (e.category_id ?? NO_CATEGORY) === categoryId
 
   const expenses = cur.expenses.filter(mine)
+  // «Інше» with Apple Pay purchases: their shops can be sorted into other categories.
+  const canSort = (categoryId === NO_CATEGORY || categoryId === otherCategory(categories)?.id) && expenses.some(isAuto)
   const total = totalKop(expenses)
   const monthTotal = totalKop(cur.expenses)
   const shownTotal = useCountUp(total)
@@ -69,6 +72,10 @@ export function CategoryDetail({ categoryId, categories, catsLoading, ym, onYmCh
             <span className="text-[32px] font-bold">{formatKop(shownTotal)}</span>
             {prev.loading ? <Skeleton className="h-4 w-64 max-w-full" /> : <MonthDiff ym={ym} expenses={expenses} prevExpenses={prev.expenses.filter(mine)} />}
           </Card>
+
+          {canSort && (
+            <Button variant="secondary" className="w-full" onClick={onOpenUnsorted}>Розібрати за магазинами</Button>
+          )}
 
           {stores.length > 0 && (
             <Card as="section" aria-label="Магазини">
