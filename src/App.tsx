@@ -4,7 +4,7 @@ import { TabBar, type Tab } from './components/TabBar'
 import { SideDrawer, SideLinks, type SidePage } from './components/SideMenu'
 import { ConfirmHost } from './components/ConfirmDialog'
 import { listBudgets, listCategories, listRecurring, listUnsorted, listWatch, postDueRecurring } from './lib/api'
-import { currentYM, type YM } from './lib/month'
+import { currentYM, sameYM, type YM } from './lib/month'
 import { flushPending, isNetworkError, onPendingChange, onSynced, refusedCount } from './lib/offline'
 import { readCache, writeCache } from './lib/cache'
 import { openedFromNotification } from './lib/notificationLink'
@@ -51,7 +51,7 @@ function Shell({ session }: { session: Session }) {
   const [watch, setWatch] = useState<WatchItem[] | null>(() => readCache<WatchItem[]>('watch') ?? null) // null while loading
   useEffect(() => { listWatch().then((w) => { setWatch(w); writeCache('watch', w) }, () => setWatch((cur) => cur ?? [])) }, [])
   const [recurring, setRecurring] = useState<RecurringPayment[] | null>(() => readCache<RecurringPayment[]>('recurring') ?? null)
-  const [ym, setYm] = useState<YM>(() => (opened?.view === 'summary' ? opened.ym : currentYM()))
+  const [ym, setYm] = useState<YM>(() => (opened && 'ym' in opened ? opened.ym : currentYM()))
   // The copies saved on the device are shown at once (and offline) until fresh data arrives.
   const [categories, setCategories] = useState<Category[]>(() => readCache<Category[]>('categories') ?? [])
   const [budgets, setBudgets] = useState<BudgetRow[]>(() => readCache<BudgetRow[]>('budgets') ?? [])
@@ -90,17 +90,20 @@ function Shell({ session }: { session: Session }) {
   const reloadRecurring = useCallback(() => {
     listRecurring()
       .then((r) => { setRecurring(r); writeCache('recurring', r) })
-      .catch((e: unknown) => setRecurring((cur) => (isNetworkError(e) && cur ? cur : [])))
+      .catch(() => setRecurring((cur) => cur ?? []))
   }, [])
   // Record recurring charges that are due (in case the daily server run has not happened yet), then load the list.
   // Errors are ignored here: before migration 0005 the feature is simply absent.
-  useEffect(() => {
-    if (opened) window.history.replaceState(null, '', window.location.pathname)
+  const postDue = useCallback(() => {
     postDueRecurring()
       .then((n) => { if (n > 0) setDataVersion((v) => v + 1) })
       .catch(() => {})
       .finally(reloadRecurring)
-  }, [reloadRecurring, opened])
+  }, [reloadRecurring])
+  useEffect(() => {
+    if (opened) window.history.replaceState(null, '', window.location.pathname)
+    postDue()
+  }, [postDue, opened])
 
   // A category opened from «Підсумки» starts at the top; going back returns to the same place in the list.
   const [summaryCategory, setSummaryCategory] = useState<string | null>(null)
@@ -133,6 +136,24 @@ function Shell({ session }: { session: Session }) {
     window.addEventListener('offline', down)
     return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
   }, [showError])
+
+  // Back from the background the page is still as it was left (an installed app can stay open for days):
+  // load what was added meanwhile, such as Apple Pay purchases, and move on if a new month has begun.
+  const seenMonth = useRef(currentYM())
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      const before = seenMonth.current
+      const now = currentYM()
+      seenMonth.current = now
+      if (!sameYM(before, now)) setYm((cur) => (sameYM(cur, before) ? now : cur))
+      flushPending().catch(showError)
+      setDataVersion((v) => v + 1)
+      postDue()
+    }
+    document.addEventListener('visibilitychange', refresh)
+    return () => document.removeEventListener('visibilitychange', refresh)
+  }, [postDue, showError])
 
   // Reload after queued changes reach the server; count the ones it refused for the banner.
   const [refused, setRefused] = useState(refusedCount)

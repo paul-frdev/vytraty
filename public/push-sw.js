@@ -1,4 +1,4 @@
-// Push notifications: recurring payment reminders, the month summary, backup problems.
+// Push notifications: recurring payment reminders, week and month summaries, backup problems.
 // Loaded into the generated service worker via workbox.importScripts (vite.config.ts).
 self.addEventListener('push', (event) => {
   let data = {}

@@ -2,7 +2,7 @@
 //
 // GET  /api/reminders — щоденний запуск з Vercel Cron (див. vercel.json):
 //      записує списання, що настали, і надсилає push-нагадування;
-//      1-го числа ще й підсумок минулого місяця.
+//      щопонеділка ще й підсумок минулого тижня, 1-го числа — минулого місяця.
 //      Потрібен CRON_SECRET: Vercel сам додає заголовок Authorization: Bearer <CRON_SECRET>.
 // POST /api/reminders — тестове сповіщення на пристрої користувача
 //      (Authorization: Bearer <access token сесії Supabase>).
@@ -100,19 +100,54 @@ async function monthSummary(userId: string, today: string): Promise<Notice | nul
   }
 }
 
-/** On the 1st: last month's summary for everyone with notifications on. A failure for one user does not stop the others. */
-async function monthSummaries(today: string): Promise<{ items: { userId: string; notice: Notice }[]; errors: string[] }> {
-  if (!today.endsWith('-01')) return { items: [], errors: [] }
+/** «За тиждень: 3 900 ₴. На 600 ₴ менше, ніж тижнем раніше» for the seven days before `today` (a Monday); null when nothing was spent. */
+async function weekSummary(userId: string, today: string): Promise<Notice | null> {
+  const daysAgo = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86_400_000)
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  const from = iso(daysAgo(7))
+  const week = await expensesBetween(userId, from, today)
+  if (week.length === 0) return null
+  const before = await expensesBetween(userId, iso(daysAgo(14)), from)
+
+  const sum = (rows: Spent[]) => rows.reduce((s, e) => s + e.amount_kop, 0)
+  // Rounded first, so the difference always matches the two totals as they are shown.
+  const total = Math.round(sum(week) / 100)
+  const diff = total - Math.round(sum(before) / 100)
+  let body = `На ${whole.format(Math.abs(diff))} ₴ ${diff < 0 ? 'менше' : 'більше'}, ніж тижнем раніше`
+  if (diff === 0) body = 'Стільки ж, як тижнем раніше'
+  // Nothing to compare with (the first week of use, or a break): the dates instead.
+  if (before.length === 0) body = `${day.format(daysAgo(7))} – ${day.format(daysAgo(1))}`
+  return {
+    title: `За тиждень: ${whole.format(total)} ₴`,
+    body,
+    tag: `week-${from}`,
+    // The month of the week's last day: on Monday the 1st the current month is still empty.
+    url: `/?view=expenses&month=${iso(daysAgo(1)).slice(0, 7)}`,
+  }
+}
+
+/**
+ * On Mondays last week's summary, on the 1st last month's, for everyone with notifications on.
+ * A failure of one summary does not stop the others.
+ */
+async function summariesFor(today: string): Promise<{ items: { userId: string; notice: Notice }[]; errors: string[] }> {
+  const due = [
+    ...(new Date(`${today}T00:00:00Z`).getUTCDay() === 1 ? [weekSummary] : []),
+    ...(today.endsWith('-01') ? [monthSummary] : []),
+  ]
+  if (due.length === 0) return { items: [], errors: [] }
   const items: { userId: string; notice: Notice }[] = []
   const errors: string[] = []
   try {
     const subs = await db<{ user_id: string }[]>('/rest/v1/push_subscriptions?select=user_id')
     for (const userId of new Set(subs.map((s) => s.user_id))) {
-      try {
-        const n = await monthSummary(userId, today)
-        if (n) items.push({ userId, notice: n })
-      } catch (e) {
-        errors.push((e as Error).message)
+      for (const summary of due) {
+        try {
+          const n = await summary(userId, today)
+          if (n) items.push({ userId, notice: n })
+        } catch (e) {
+          errors.push((e as Error).message)
+        }
       }
     }
   } catch (e) {
@@ -153,9 +188,9 @@ export async function GET(request: Request): Promise<Response> {
   // Records due payments even when push is not set up yet.
   const run = await db<{ today: string; reminders: Reminder[]; posted: number }>('/rest/v1/rpc/recurring_daily_run', { method: 'POST', body: '{}' })
   if (missingEnv()) return json(200, { ...run, push: 'not configured' })
-  // After the due payments are recorded, so one dated the last day of the month is in its summary.
-  const summaries = await monthSummaries(run.today)
-  if (summaries.errors.length) console.error('Підсумок місяця не надіслано:', summaries.errors.join('; '))
+  // After the due payments are recorded, so one dated the last day of the week or month is in its summary.
+  const summaries = await summariesFor(run.today)
+  if (summaries.errors.length) console.error('Підсумок не надіслано:', summaries.errors.join('; '))
   const items = [...run.reminders.map((r) => ({ userId: r.user_id, notice: notice(r) })), ...summaries.items]
   const result = await deliver(items, new URL(request.url).origin)
   return json(200, { today: run.today, posted: run.posted, reminders: run.reminders.length, summaries: summaries.items.length, ...(summaries.errors.length ? { summaryErrors: summaries.errors.length } : {}), ...result })

@@ -46,7 +46,7 @@ describe('нагадування: щоденний запуск GET /api/reminde
   })
 })
 
-describe('підсумок місяця 1-го числа', () => {
+describe('підсумки місяця й тижня', () => {
   type Row = { id: string; user_id: string; amount_kop: number; category_id: string | null; spent_on: string }
   let expenses: Row[]
   let today: string
@@ -131,5 +131,44 @@ describe('підсумок місяця 1-го числа', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ reminders: 1, summaries: 0, summaryErrors: 2, sent: 1 })
     expect(sent()[0].title).toBe('Скоро платіж: Оренда')
+  })
+
+  describe('щопонеділка', () => {
+    beforeEach(() => {
+      today = '2026-12-21'
+      expenses = [
+        row(1, 9_000_000, 'rent', '2026-12-06'), // before both weeks
+        row(2, 250_000, 'food', '2026-12-07'),
+        row(3, 200_000, 'food', '2026-12-13'),
+        row(4, 300_000, 'food', '2026-12-14'),
+        row(5, 90_000, null, '2026-12-20'),
+        row(6, 5_000_000, 'rent', '2026-12-21'), // today
+      ]
+    })
+    const text = async () => { await cron('Bearer cron'); return sent().map((n) => [plain(n.title), plain(n.body)]) }
+
+    it('сума з понеділка до неділі й порівняння з тижнем раніше; без витрат не надсилає', async () => {
+      expect(await text()).toEqual([['За тиждень: 3 900 ₴', 'На 600 ₴ менше, ніж тижнем раніше']]) // u2 has no expenses
+      expect(sent()[0].url).toBe('/?view=expenses&month=2026-12')
+    })
+
+    it('більше, стільки ж і без попереднього тижня', async () => {
+      expenses[4].amount_kop = 200_000
+      expect(await text()).toEqual([['За тиждень: 5 000 ₴', 'На 500 ₴ більше, ніж тижнем раніше']])
+      push.sendNotification.mockClear()
+      expenses[4].amount_kop = 150_020 // 20 kopiyky apart: the same in whole hryvnias
+      expect(await text()).toEqual([['За тиждень: 4 500 ₴', 'Стільки ж, як тижнем раніше']])
+      push.sendNotification.mockClear()
+      expenses = expenses.filter((e) => e.spent_on >= '2026-12-14')
+      expect(await text()).toEqual([['За тиждень: 4 500 ₴', '14 грудня – 20 грудня']])
+    })
+
+    it('понеділок 1-го числа: обидва підсумки, а дотик до тижня відкриває минулий місяць', async () => {
+      today = '2027-02-01'
+      expenses = [row(1, 100_000, 'food', '2027-01-05'), row(2, 50_000, 'food', '2027-01-31')]
+      expect((await text()).map(([title]) => title)).toEqual(['За тиждень: 500 ₴', 'Січень: 1 500 ₴'])
+      expect(sent()[0].url).toBe('/?view=expenses&month=2027-01')
+      expect(new Set(sent().map((n) => n.tag)).size).toBe(2)
+    })
   })
 })
