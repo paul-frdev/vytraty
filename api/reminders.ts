@@ -1,7 +1,8 @@
 // Vercel Function: нагадування про регулярні платежі.
 //
 // GET  /api/reminders — щоденний запуск з Vercel Cron (див. vercel.json):
-//      записує списання, що настали, і надсилає push-нагадування.
+//      записує списання, що настали, і надсилає push-нагадування;
+//      1-го числа ще й підсумок минулого місяця.
 //      Потрібен CRON_SECRET: Vercel сам додає заголовок Authorization: Bearer <CRON_SECRET>.
 // POST /api/reminders — тестове сповіщення на пристрої користувача
 //      (Authorization: Bearer <access token сесії Supabase>).
@@ -13,7 +14,8 @@ import { sendNotification, setVapidDetails } from 'web-push'
 
 interface Reminder { user_id: string; title: string; amount_kop: number; next_due: string; days_left: number }
 interface Subscription { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }
-interface Notice { title: string; body: string; tag: string }
+interface Notice { title: string; body: string; tag: string; url?: string } // url: what a tap opens; public/push-sw.js opens «Регулярні платежі» without it
+interface Spent { id: string; amount_kop: number; category_id: string | null }
 
 const supabaseUrl = () => (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
 const anonKey = () => process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? ''
@@ -62,6 +64,63 @@ function notice(r: Reminder): Notice {
   }
 }
 
+const whole = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 })
+const monthName = new Intl.DateTimeFormat('uk-UA', { month: 'long', timeZone: 'UTC' })
+
+/** All expenses of a user dated in [from, to), page by page: Supabase returns at most 1000 rows at once. */
+async function expensesBetween(userId: string, from: string, to: string): Promise<Spent[]> {
+  const rows: Spent[] = []
+  for (;;) {
+    const after = rows.length ? `&id=gt.${rows[rows.length - 1].id}` : ''
+    const page = await db<Spent[]>(`/rest/v1/expenses?select=id,amount_kop,category_id&user_id=eq.${userId}&spent_on=gte.${from}&spent_on=lt.${to}&order=id&limit=1000${after}`)
+    rows.push(...page)
+    if (page.length < 1000) return rows
+  }
+}
+
+/** «Грудень: 18 400 ₴. Найбільше: Їжа, 6 200 ₴» for the month before `today` (the 1st); null when nothing was spent. */
+async function monthSummary(userId: string, today: string): Promise<Notice | null> {
+  const [y, m] = today.split('-').map(Number)
+  const first = new Date(Date.UTC(y, m - 2, 1))
+  const from = first.toISOString().slice(0, 10)
+  const spent = await expensesBetween(userId, from, today)
+  if (spent.length === 0) return null
+
+  const byCategory = new Map<string | null, number>()
+  for (const e of spent) byCategory.set(e.category_id, (byCategory.get(e.category_id) ?? 0) + e.amount_kop)
+  const [topId, topKop] = [...byCategory].sort((a, b) => b[1] - a[1])[0]
+  const names = topId ? await db<{ name: string }[]>(`/rest/v1/categories?select=name&id=eq.${topId}`) : []
+  const hryvnias = (kop: number) => `${whole.format(kop / 100)} ₴`
+  const month = monthName.format(first)
+  return {
+    title: `${month.charAt(0).toUpperCase()}${month.slice(1)}: ${hryvnias(spent.reduce((s, e) => s + e.amount_kop, 0))}`,
+    body: `Найбільше: ${names[0]?.name ?? 'Без категорії'}, ${hryvnias(topKop)}`,
+    tag: `month-${from.slice(0, 7)}`,
+    url: `/?view=summary&month=${from.slice(0, 7)}`,
+  }
+}
+
+/** On the 1st: last month's summary for everyone with notifications on. A failure for one user does not stop the others. */
+async function monthSummaries(today: string): Promise<{ items: { userId: string; notice: Notice }[]; errors: string[] }> {
+  if (!today.endsWith('-01')) return { items: [], errors: [] }
+  const items: { userId: string; notice: Notice }[] = []
+  const errors: string[] = []
+  try {
+    const subs = await db<{ user_id: string }[]>('/rest/v1/push_subscriptions?select=user_id')
+    for (const userId of new Set(subs.map((s) => s.user_id))) {
+      try {
+        const n = await monthSummary(userId, today)
+        if (n) items.push({ userId, notice: n })
+      } catch (e) {
+        errors.push((e as Error).message)
+      }
+    }
+  } catch (e) {
+    errors.push((e as Error).message)
+  }
+  return { items, errors }
+}
+
 /** Sends each notice to every device of its user; removes subscriptions the push service says are gone. */
 async function deliver(items: { userId: string; notice: Notice }[], origin: string): Promise<{ sent: number; failed: number }> {
   if (items.length === 0) return { sent: 0, failed: 0 }
@@ -94,8 +153,12 @@ export async function GET(request: Request): Promise<Response> {
   // Records due payments even when push is not set up yet.
   const run = await db<{ today: string; reminders: Reminder[]; posted: number }>('/rest/v1/rpc/recurring_daily_run', { method: 'POST', body: '{}' })
   if (missingEnv()) return json(200, { ...run, push: 'not configured' })
-  const result = await deliver(run.reminders.map((r) => ({ userId: r.user_id, notice: notice(r) })), new URL(request.url).origin)
-  return json(200, { today: run.today, posted: run.posted, reminders: run.reminders.length, ...result })
+  // After the due payments are recorded, so one dated the last day of the month is in its summary.
+  const summaries = await monthSummaries(run.today)
+  if (summaries.errors.length) console.error('Підсумок місяця не надіслано:', summaries.errors.join('; '))
+  const items = [...run.reminders.map((r) => ({ userId: r.user_id, notice: notice(r) })), ...summaries.items]
+  const result = await deliver(items, new URL(request.url).origin)
+  return json(200, { today: run.today, posted: run.posted, reminders: run.reminders.length, summaries: summaries.items.length, ...(summaries.errors.length ? { summaryErrors: summaries.errors.length } : {}), ...result })
 }
 
 export async function POST(request: Request): Promise<Response> {

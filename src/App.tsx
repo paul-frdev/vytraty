@@ -7,6 +7,7 @@ import { listBudgets, listCategories, listRecurring, listUnsorted, listWatch, po
 import { currentYM, type YM } from './lib/month'
 import { flushPending, isNetworkError, onPendingChange, onSynced, refusedCount } from './lib/offline'
 import { readCache, writeCache } from './lib/cache'
+import { openedFromNotification } from './lib/notificationLink'
 import { isConfigured } from './lib/supabase'
 import type { Budget as BudgetRow, Category, Expense, RecurringPayment, WatchItem } from './lib/types'
 import { useSession } from './lib/useSession'
@@ -40,17 +41,17 @@ export default function App() {
 }
 
 function Shell({ session }: { session: Session }) {
-  // A tap on a reminder notification opens /?view=recurring.
-  const openedFromReminder = new URLSearchParams(window.location.search).get('view') === 'recurring'
-  const [tab, setTab] = useState<Tab>('expenses')
+  // What a tapped notification asks to open; the address is cleaned below, so a reload starts as usual.
+  const [opened] = useState(() => openedFromNotification(window.location.search))
+  const [tab, setTab] = useState<Tab>(opened?.view === 'summary' ? 'summary' : 'expenses')
   // A page from the side panel opens over the current tab and goes back to it.
-  const [sidePage, setSidePage] = useState<SidePage | null>(openedFromReminder ? 'recurring' : null)
+  const [sidePage, setSidePage] = useState<SidePage | null>(opened?.view === 'recurring' ? 'recurring' : null)
   const [menuOpen, setMenuOpen] = useState(false)
   // Watched products with today's prices, for the «Акції сьогодні» card. Errors are ignored: before migration 0007 there is no list.
   const [watch, setWatch] = useState<WatchItem[] | null>(() => readCache<WatchItem[]>('watch') ?? null) // null while loading
   useEffect(() => { listWatch().then((w) => { setWatch(w); writeCache('watch', w) }, () => setWatch((cur) => cur ?? [])) }, [])
   const [recurring, setRecurring] = useState<RecurringPayment[] | null>(() => readCache<RecurringPayment[]>('recurring') ?? null)
-  const [ym, setYm] = useState<YM>(currentYM)
+  const [ym, setYm] = useState<YM>(() => (opened?.view === 'summary' ? opened.ym : currentYM()))
   // The copies saved on the device are shown at once (and offline) until fresh data arrives.
   const [categories, setCategories] = useState<Category[]>(() => readCache<Category[]>('categories') ?? [])
   const [budgets, setBudgets] = useState<BudgetRow[]>(() => readCache<BudgetRow[]>('budgets') ?? [])
@@ -94,12 +95,12 @@ function Shell({ session }: { session: Session }) {
   // Record recurring charges that are due (in case the daily server run has not happened yet), then load the list.
   // Errors are ignored here: before migration 0005 the feature is simply absent.
   useEffect(() => {
-    if (openedFromReminder) window.history.replaceState(null, '', window.location.pathname)
+    if (opened) window.history.replaceState(null, '', window.location.pathname)
     postDueRecurring()
       .then((n) => { if (n > 0) setDataVersion((v) => v + 1) })
       .catch(() => {})
       .finally(reloadRecurring)
-  }, [reloadRecurring, openedFromReminder])
+  }, [reloadRecurring, opened])
 
   // A category opened from «Підсумки» starts at the top; going back returns to the same place in the list.
   const [summaryCategory, setSummaryCategory] = useState<string | null>(null)
