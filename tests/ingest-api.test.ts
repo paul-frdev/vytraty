@@ -114,6 +114,13 @@ describe('POST /api/ingest', () => {
     expect((await call({ amount: 1 })).status).toBe(502)
   })
 
+  it('ліміт записів → 429 зі зрозумілим текстом', async () => {
+    reply(429, { code: 'PT429', message: 'Забагато записів за годину.' })
+    const res = await call({ amount: 1 })
+    expect(res.status).toBe(429)
+    expect((await res.json()).message).toBe('Помилка: Забагато записів за годину.')
+  })
+
   it('без налаштувань Supabase → 500', async () => {
     vi.stubEnv('VITE_SUPABASE_URL', '')
     vi.stubEnv('SUPABASE_URL', '')

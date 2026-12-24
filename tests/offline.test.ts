@@ -118,6 +118,17 @@ describe('без інтернету', () => {
     expect(fake.db.tables.expenses.map((r) => r.comment)).toEqual(['добра'])
   })
 
+  it('черга, стерта під час надсилання (вихід з акаунта), далі не надсилається', async () => {
+    net.onLine = false
+    await addExpense(input())
+    await addExpense(input())
+    net.onLine = true
+    const sending = flushPending()
+    localStorage.removeItem('vytraty.pending-expenses')
+    await sending
+    expect(fake.db.tables.expenses).toHaveLength(1)
+  })
+
   it('відхилене видалення просто відкидається', async () => {
     net.onLine = false
     await deleteExpense(onServer())

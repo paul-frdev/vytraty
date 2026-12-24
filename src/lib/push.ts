@@ -47,7 +47,8 @@ export async function disablePush(): Promise<PushState> {
   const reg = await registration()
   const sub = await reg?.pushManager.getSubscription()
   if (sub) {
-    await deletePushSubscription(sub.endpoint)
+    // Without internet the server row stays, but the push service refuses it from now on and the server then removes it.
+    await deletePushSubscription(sub.endpoint).catch(() => undefined)
     await sub.unsubscribe()
   }
   return 'off'

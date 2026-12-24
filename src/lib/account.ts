@@ -1,4 +1,7 @@
-import { clearCache } from './cache'
+import { deleteAllPushSubscriptions } from './api'
+import { allowCache, clearCache, clearServerCopies } from './cache'
+import { confirmDialog } from './confirm'
+import { flushPending, getPending } from './offline'
 import { disablePush } from './push'
 import { supabase } from './supabase'
 
@@ -13,6 +16,56 @@ export function deleteConfirmed(typed: string): boolean {
 export function clearLocalData(): void {
   clearCache()
   for (const k of Object.keys(localStorage)) if (k.startsWith('vytraty.')) localStorage.removeItem(k)
+}
+
+const OWNER_KEY = 'vytraty.owner'
+
+/**
+ * Called whenever a session appears, before any data is read: whatever another account
+ * left on this device (for example, after its session expired) is removed first.
+ */
+export function claimDevice(userId: string): void {
+  allowCache()
+  try {
+    const owner = localStorage.getItem(OWNER_KEY)
+    if (owner === userId) return
+    clearServerCopies()
+    // No owner: a device from before this check, or after a normal sign-out. Unsent changes are kept.
+    if (owner) {
+      clearLocalData()
+      void disablePush().catch(() => undefined)
+    }
+    localStorage.setItem(OWNER_KEY, userId)
+  } catch {
+    // Storage blocked: nothing is kept on the device anyway.
+  }
+}
+
+/** Waits for a request, but not longer than a few seconds: signing out must not hang on a bad connection. */
+async function briefly(p: Promise<unknown>): Promise<void> {
+  await Promise.race([p.catch(() => undefined), new Promise((r) => setTimeout(r, 5000))])
+}
+
+/**
+ * Signs out and removes this account's data from the device: saved copies, unsent changes, notifications.
+ * Asks first if some changes could not be sent. Returns an error message, or null (also when cancelled).
+ */
+export async function signOut(scope: 'local' | 'global'): Promise<string | null> {
+  if (getPending().length > 0) await briefly(flushPending())
+  const unsent = getPending().length
+  if (unsent > 0 && !(await confirmDialog({
+    title: 'Вийти без надсилання змін?',
+    text: `Не надіслано змін: ${unsent}. Після виходу вони зникнуть із пристрою.`,
+    confirmLabel: 'Вийти',
+    danger: true,
+  }))) return null
+  if (scope === 'global') await briefly(deleteAllPushSubscriptions())
+  await briefly(disablePush())
+  const { error } = await supabase.auth.signOut({ scope })
+  // A local sign-out always ends the session on this device, even if the server did not answer.
+  if (error && scope === 'global') return 'Не вдалося вийти на всіх пристроях. Перевірте інтернет і спробуйте ще раз.'
+  clearLocalData()
+  return null
 }
 
 function message(e: { message?: string; code?: string }): string {

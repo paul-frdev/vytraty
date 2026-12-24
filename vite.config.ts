@@ -30,7 +30,7 @@ export default defineConfig({
         navigateFallback: '/index.html',
         runtimeCaching: [
           {
-            // Data reads from Supabase: fresh when online, last copy when offline.
+            // Data reads from Supabase: fresh when online, last copy when offline. Deleted on sign-out (src/lib/cache.ts).
             urlPattern: ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/rest/v1/'),
             handler: 'NetworkFirst',
             options: { cacheName: 'supabase-data', networkTimeoutSeconds: 4, expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 } },

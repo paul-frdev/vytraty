@@ -166,6 +166,8 @@ export function flushPending(): Promise<number> {
     const todo = getPending().filter((p) => !p.error)
     let sent = 0
     for (const p of todo) {
+      // Cleared meanwhile (sign-out): must not be sent to the next account.
+      if (!getPending().some((q) => q.id === p.id)) continue
       try {
         await sendWithFallback(p)
       } catch (e) {
