@@ -35,11 +35,12 @@ async function server(input: string, init: RequestInit = {}): Promise<Response> 
   const auth = new Headers(init.headers).get('authorization')
   requests.push({ url: input, method })
   if (url.host === 'db.example') {
-    if (url.pathname === '/auth/v1/user') return auth === 'Bearer my-session' ? reply({ id: ME }) : reply({}, 401)
+    if (url.pathname === '/auth/v1/user') return auth === 'Bearer my-session' ? reply({ id: ME, email: 'Me@example.com' }) : auth === 'Bearer other-session' ? reply({ id: OTHER, email: 'other@example.com' }) : reply({}, 401)
+    if (url.pathname === '/auth/v1/admin/users') return auth === 'Bearer service' ? reply({ users: url.searchParams.get('page') === '1' ? [{ id: OTHER, email: 'other@example.com' }, { id: ME, email: 'me@example.com' }] : [] }) : reply({}, 401)
     const after = url.searchParams.get('id')?.replace('gt.', '') ?? ''
     const rows = (tables[url.pathname.replace('/rest/v1/', '')] ?? [])
       .filter((r) => auth === 'Bearer service' || (auth === 'Bearer my-session' && r.user_id === ME))
-      .filter((r) => r.id > after).sort((a, b) => (a.id < b.id ? -1 : 1))
+      .filter((r) => `eq.${r.user_id}` === url.searchParams.get('user_id') && r.id > after).sort((a, b) => (a.id < b.id ? -1 : 1))
     return reply(rows.slice(0, maxRows))
   }
   if (auth !== 'Bearer gh-token') return reply({}, 401)
@@ -77,6 +78,7 @@ beforeEach(() => {
     expenses: [
       { ...common, id: 'e1', amount_kop: 800, category_id: 'c1', spent_on: '2026-12-03', period_end: null, comment: 'Метро', icon: null, recurring_id: null },
       { ...common, id: 'e2', amount_kop: 800, category_id: 'c1', spent_on: '2026-12-03', period_end: null, comment: 'Метро', icon: null, recurring_id: null },
+      { ...common, id: 'e0', user_id: OTHER, amount_kop: 777, category_id: 'c9', spent_on: '2026-12-03', period_end: null, comment: 'Чуже', icon: null, recurring_id: null },
       { ...common, id: 'e3', amount_kop: 1500000, category_id: 'c1', spent_on: '2026-12-01', period_end: '2026-12-31', comment: 'Оренда «дім»\n☕', icon: '🏠', recurring_id: 'r1' },
     ],
     budgets: [{ ...common, id: 'b1', category_id: 'c2', monthly_limit_kop: 50000, warn_at_percent: 80 }],
@@ -90,6 +92,7 @@ beforeEach(() => {
   vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon')
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service')
   vi.stubEnv('CRON_SECRET', 'cron')
+  vi.stubEnv('BACKUP_EMAIL', 'me@example.com')
   vi.stubEnv('BACKUP_GITHUB_REPO', 'me/copies')
   vi.stubEnv('BACKUP_GITHUB_TOKEN', 'gh-token')
   vi.stubEnv('VITE_VAPID_PUBLIC_KEY', 'pub')
@@ -117,7 +120,7 @@ describe('автоматична копія: щоденний запуск', () 
   it('копія відновлюється в порожній акаунт без втрат', async () => {
     maxRows = 2 // Supabase may return fewer rows than asked
     const res = await cron()
-    expect(await res.json()).toEqual({ saved: 1, fresh: 0 })
+    expect(await res.json()).toEqual({ backup: 'saved' })
     expect([...files.keys()]).toEqual([`${ME}/vytraty-2026-12-24.json`])
 
     const text = [...files.values()][0].toString('utf8')
@@ -139,9 +142,9 @@ describe('автоматична копія: щоденний запуск', () 
   it('нова копія лише через 7 днів, попередні залишаються', async () => {
     await cron()
     vi.setSystemTime(new Date('2026-12-30T04:00:00Z'))
-    expect(await (await cron()).json()).toEqual({ saved: 0, fresh: 1 })
+    expect(await (await cron()).json()).toEqual({ backup: 'fresh' })
     vi.setSystemTime(new Date('2026-12-31T04:00:00Z'))
-    expect(await (await cron()).json()).toEqual({ saved: 1, fresh: 0 })
+    expect(await (await cron()).json()).toEqual({ backup: 'saved' })
     expect([...files.keys()]).toEqual([`${ME}/vytraty-2026-12-24.json`, `${ME}/vytraty-2026-12-31.json`])
   })
 
@@ -150,6 +153,12 @@ describe('автоматична копія: щоденний запуск', () 
     const res = await cron()
     expect(res.status).toBe(502)
     expect((await res.json()).error).toContain('публічний')
+    expect(writes()).toEqual([])
+  })
+
+  it('немає акаунта з BACKUP_EMAIL → зрозуміла помилка', async () => {
+    vi.stubEnv('BACKUP_EMAIL', 'nobody@example.com')
+    expect((await (await cron()).json()).error).toContain('BACKUP_EMAIL')
     expect(writes()).toEqual([])
   })
 
@@ -175,6 +184,11 @@ describe('автоматична копія: запит із застосунк�
     expect(requests.every((r) => r.url.startsWith('https://db.example/auth/'))).toBe(true)
   })
 
+  it('інший акаунт не бачить копій і не доходить до GitHub', async () => {
+    for (const action of ['status', 'run']) expect(await (await post(action, 'other-session')).json()).toEqual({ configured: false })
+    expect(requests.some((r) => r.url.includes('api.github.com'))).toBe(false)
+  })
+
   it('показує, що не налаштовано, а потім дату останньої копії', async () => {
     vi.stubEnv('BACKUP_GITHUB_REPO', '')
     expect(await (await post('status')).json()).toEqual({ configured: false })
@@ -187,7 +201,7 @@ describe('автоматична копія: запит із застосунк�
 
   it('двічі за день замінює файл того ж дня', async () => {
     await post('run')
-    tables.expenses.pop()
+    tables.expenses = tables.expenses.filter((e) => e.id !== 'e1')
     expect((await post('run')).status).toBe(200)
     expect(files.size).toBe(1)
     expect(parseBackupJson([...files.values()][0].toString()).expenses).toHaveLength(2)

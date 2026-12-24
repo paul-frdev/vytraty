@@ -91,6 +91,7 @@ Vercel Cron (`vercel.json`) щодня викликає три адреси: `/a
 
 | Змінна | Значення |
 | --- | --- |
+| `BACKUP_EMAIL` | email, з яким ви входите в застосунок: копіюється лише цей акаунт |
 | `BACKUP_GITHUB_REPO` | `<ваш-логін>/vytraty-backup` |
 | `BACKUP_GITHUB_TOKEN` | ключ із кроку 2 |
 

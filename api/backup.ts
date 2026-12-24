@@ -9,14 +9,14 @@
 // Файл <id користувача>/vytraty-РРРР-ММ-ДД.json має той самий формат, що й «Експорт JSON» (src/lib/backup.ts),
 // тож відновлюється через Налаштування → Резервна копія → Імпорт.
 //
-// Змінні середовища: BACKUP_GITHUB_REPO (власник/назва), BACKUP_GITHUB_TOKEN (Contents: Read and write лише для
+// Копіюється лише один акаунт: той, чия адреса в BACKUP_EMAIL.
+// Змінні середовища: BACKUP_EMAIL, BACKUP_GITHUB_REPO (власник/назва), BACKUP_GITHUB_TOKEN (Contents: Read and write лише для
 // цього репозиторію). Відповіді й помилки не містять самих витрат: вони потрапляють у журнал Vercel.
 
 import { createHash } from 'node:crypto'
 import { sendNotification, setVapidDetails } from 'web-push'
 
-type Row = Record<string, unknown> & { id: string; user_id: string }
-interface Tables { categories: Row[]; expenses: Row[]; budgets: Row[]; recurring: Row[] }
+type Row = Record<string, unknown> & { id: string }
 interface Copy { date: string; path: string; sha: string }
 
 const EVERY_DAYS = 7
@@ -27,7 +27,9 @@ const anonKey = () => process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE
 const serviceKey = () => process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
 const repo = () => (process.env.BACKUP_GITHUB_REPO ?? '').trim()
 const githubToken = () => (process.env.BACKUP_GITHUB_TOKEN ?? '').trim()
-const configured = () => !!repo() && !!githubToken()
+const ownerEmail = () => (process.env.BACKUP_EMAIL ?? '').trim().toLowerCase()
+const configured = () => !!repo() && !!githubToken() && !!ownerEmail()
+const isOwner = (email?: string) => !!email && email.toLowerCase() === ownerEmail()
 
 /** An error whose text is safe and useful to show to the person. */
 class BackupError extends Error {}
@@ -44,11 +46,11 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - D
 
 interface Access { apikey: string; authorization: string }
 
-async function readTable(table: string, access: Access): Promise<Row[]> {
+async function readTable(table: string, userId: string, access: Access): Promise<Row[]> {
   const rows: Row[] = []
   // Pages by id until an empty one, so that the «Max rows» setting in Supabase cannot cut the copy short.
   for (let after = ''; ;) {
-    const res = await fetch(`${supabaseUrl()}/rest/v1/${table}?select=*&order=id&limit=1000${after && `&id=gt.${after}`}`, { headers: { ...access }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    const res = await fetch(`${supabaseUrl()}/rest/v1/${table}?select=*&user_id=eq.${userId}&order=id&limit=1000${after && `&id=gt.${after}`}`, { headers: { ...access }, signal: AbortSignal.timeout(TIMEOUT_MS) })
     if (!res.ok) throw new BackupError(`Не вдалося прочитати дані з бази (${table}, ${res.status}).`)
     const page = (await res.json()) as Row[]
     if (page.length === 0) return rows
@@ -57,27 +59,22 @@ async function readTable(table: string, access: Access): Promise<Row[]> {
   }
 }
 
-async function readAll(access: Access): Promise<Tables> {
-  const [categories, expenses, budgets, recurring] = await Promise.all(['categories', 'expenses', 'budgets', 'recurring_payments'].map((t) => readTable(t, access)))
-  return { categories, expenses, budgets, recurring }
-}
-
 const pick = (columns: string[]) => (row: Row) => Object.fromEntries(columns.map((c) => [c, row[c] ?? null]))
 
 /** The same file as «Експорт JSON» in the app. */
-export function backupFile(all: Tables, userId: string): string {
-  const own = (rows: Row[]) => rows.filter((r) => r.user_id === userId)
+async function backupFile(userId: string, access: Access): Promise<string> {
+  const [categories, expenses, budgets, recurring] = await Promise.all(['categories', 'expenses', 'budgets', 'recurring_payments'].map((t) => readTable(t, userId, access)))
   const expense = pick(['id', 'amount_kop', 'category_id', 'spent_on', 'period_end', 'comment', 'created_at'])
   return JSON.stringify({
     app: 'vytraty',
     version: 1,
     exported_at: new Date().toISOString(),
-    categories: own(all.categories).map(pick(['id', 'name', 'icon', 'color', 'sort_order', 'archived'])),
-    expenses: own(all.expenses)
+    categories: categories.map(pick(['id', 'name', 'icon', 'color', 'sort_order', 'archived'])),
+    expenses: expenses
       .sort((a, b) => String(a.spent_on).localeCompare(String(b.spent_on)) || String(a.created_at).localeCompare(String(b.created_at)))
       .map((e) => ({ ...expense(e), ...(e.icon ? { icon: e.icon } : {}) })),
-    budgets: own(all.budgets).map(pick(['id', 'category_id', 'monthly_limit_kop', 'warn_at_percent'])),
-    recurring: own(all.recurring).map(pick(['id', 'title', 'amount_kop', 'category_id', 'frequency', 'start_date', 'occurrences', 'next_due', 'remind_days_before', 'active'])),
+    budgets: budgets.map(pick(['id', 'category_id', 'monthly_limit_kop', 'warn_at_percent'])),
+    recurring: recurring.map(pick(['id', 'title', 'amount_kop', 'category_id', 'frequency', 'start_date', 'occurrences', 'next_due', 'remind_days_before', 'active'])),
   }, null, 2)
 }
 
@@ -131,20 +128,32 @@ const problemText = (e: unknown) => (e instanceof BackupError ? e.message : 'Н�
 
 /* ---------- Сповіщення про невдачу ---------- */
 
-/** Tells every device once a week (on Mondays) while the copies keep failing. Never throws. */
-async function notifyFailure(origin: string, access: Access): Promise<void> {
+/** Tells the owner's devices once a week (on Mondays) while the copies keep failing. Never throws. */
+async function notifyFailure(userId: string, origin: string, access: Access): Promise<void> {
   const publicKey = process.env.VITE_VAPID_PUBLIC_KEY ?? process.env.VAPID_PUBLIC_KEY
   const privateKey = process.env.VAPID_PRIVATE_KEY
   if (!publicKey || !privateKey || new Date(today()).getUTCDay() !== 1) return
   try {
     setVapidDetails(process.env.VAPID_SUBJECT || origin, publicKey, privateKey)
-    const devices = (await readTable('push_subscriptions', access)) as unknown as { endpoint: string; p256dh: string; auth: string }[]
+    const devices = (await readTable('push_subscriptions', userId, access)) as unknown as { endpoint: string; p256dh: string; auth: string }[]
     const notice = JSON.stringify({ title: 'Резервна копія не зберіглася', body: 'Відкрийте Налаштування → Резервна копія, там видно причину.', tag: 'backup-failed' })
-    await Promise.allSettled(devices.map((d) => sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, notice, { TTL: 60 * 60 * 24 })))
+    await Promise.allSettled(devices.map((d) => sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, notice, { TTL: 60 * 60 * 24, timeout: 10_000 })))
   } catch { /* the failure itself is still reported in the response */ }
 }
 
 /* ---------- Запити ---------- */
+
+/** The id of the account whose data is copied (BACKUP_EMAIL), looked up with the service key. */
+async function ownerId(access: Access): Promise<string> {
+  for (let page = 1; ; page++) {
+    const res = await fetch(`${supabaseUrl()}/auth/v1/admin/users?page=${page}&per_page=100`, { headers: { ...access }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    if (!res.ok) throw new BackupError(`Не вдалося знайти акаунт для копії (${res.status}).`)
+    const { users } = (await res.json()) as { users: { id: string; email?: string }[] }
+    const found = users.find((u) => isOwner(u.email))
+    if (found) return found.id
+    if (users.length === 0) throw new BackupError('Немає акаунта з адресою BACKUP_EMAIL. Перевірте її у Vercel.')
+  }
+}
 
 export async function GET(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET
@@ -154,21 +163,17 @@ export async function GET(request: Request): Promise<Response> {
   if (!supabaseUrl() || !serviceKey()) return json(500, { error: 'Сервер не налаштовано: немає SUPABASE_SERVICE_ROLE_KEY.' })
 
   const access = { apikey: serviceKey(), authorization: `Bearer ${serviceKey()}` }
+  let userId: string | null = null
   try {
+    userId = await ownerId(access)
     await requirePrivateRepo()
-    const all = await readAll(access)
-    let saved = 0, fresh = 0
-    // Accounts without a single expense have nothing to lose.
-    for (const userId of new Set(all.expenses.map((e) => e.user_id))) {
-      const copies = await listCopies(userId)
-      const last = copies.at(-1)
-      if (last && daysBetween(last.date, today()) < EVERY_DAYS) { fresh++; continue }
-      await saveCopy(userId, backupFile(all, userId), copies)
-      saved++
-    }
-    return json(200, { saved, fresh })
+    const copies = await listCopies(userId)
+    const last = copies.at(-1)
+    if (last && daysBetween(last.date, today()) < EVERY_DAYS) return json(200, { backup: 'fresh' })
+    await saveCopy(userId, await backupFile(userId, access), copies)
+    return json(200, { backup: 'saved' })
   } catch (e) {
-    await notifyFailure(new URL(request.url).origin, access)
+    if (userId) await notifyFailure(userId, new URL(request.url).origin, access)
     return json(502, { error: problemText(e) })
   }
 }
@@ -178,16 +183,17 @@ export async function POST(request: Request): Promise<Response> {
   const access = { apikey: anonKey(), authorization: request.headers.get('authorization') ?? '' }
   const userRes = await fetch(`${supabaseUrl()}/auth/v1/user`, { headers: access })
   if (!userRes.ok) return json(401, { error: 'Увійдіть знову.' })
-  const { id: userId } = (await userRes.json()) as { id: string }
-  if (!configured()) return json(200, { configured: false })
+  const user = (await userRes.json()) as { id: string; email?: string }
+  // Any other account gets the same answer as when copies are off, and never reaches GitHub.
+  if (!configured() || !isOwner(user.email)) return json(200, { configured: false })
 
   const { action } = (await request.json().catch(() => ({}))) as { action?: string }
   if (action !== 'status' && action !== 'run') return json(400, { error: 'Невідома дія.' })
   try {
     await requirePrivateRepo()
-    const copies = await listCopies(userId)
+    const copies = await listCopies(user.id)
     if (action === 'status') return json(200, { configured: true, last: copies.at(-1)?.date ?? null, url: `https://github.com/${repo()}` })
-    await saveCopy(userId, backupFile(await readAll(access), userId), copies)
+    await saveCopy(user.id, await backupFile(user.id, access), copies)
     return json(200, { configured: true, last: today(), url: `https://github.com/${repo()}` })
   } catch (e) {
     return json(502, { error: problemText(e) })
