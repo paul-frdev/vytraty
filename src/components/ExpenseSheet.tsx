@@ -6,7 +6,7 @@ import { monthEnd, monthStart, today } from '../lib/dates'
 import { kopToInput, parseAmount } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
 import { expenseSchema, type ExpenseForm } from '../lib/schemas'
-import type { Category, Expense } from '../lib/types'
+import type { Category, Expense, ExpenseInput } from '../lib/types'
 import { CategoryBadge } from './CategoryBadge'
 import { withIcon } from '../lib/categoryIcons'
 import { ExpenseIconSheet } from './ExpenseIconSheet'
@@ -19,7 +19,7 @@ interface Props {
   expense?: Expense // set when editing
   lastCategoryId?: string | null
   onClose: () => void
-  onSaved: () => void
+  onSaved: (saved: ExpenseInput) => void
   onDeleted: (expense: Expense) => void // the page offers «Повернути»
 }
 
@@ -91,7 +91,7 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
     try {
       if (expense) await updateExpense(expense, input)
       else await addExpense(input)
-      dismiss(onSaved)
+      dismiss(() => onSaved(input))
     } catch (e) {
       setError('root', { message: (e as Error).message })
     }

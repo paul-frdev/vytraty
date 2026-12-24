@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chargesUntil, daysUntil, dueLabel, monthlyKop, plannedThisMonth, recurringDate, resumePatch, upcoming } from '../src/lib/recurring'
-import type { RecurringPayment } from '../src/lib/types'
+import { chargesUntil, daysUntil, dueLabel, monthlyKop, paymentToUpdate, plannedThisMonth, recurringDate, resumePatch, upcoming } from '../src/lib/recurring'
+import type { Expense, RecurringPayment } from '../src/lib/types'
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -84,5 +84,37 @@ describe('нагадування', () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 17, 9) })
     const r = payment({ start_date: '2026-06-10', occurrences: 2, next_due: '2026-08-10', active: false })
     expect(resumePatch(r)).toEqual({ active: true, occurrences: 7, next_due: '2027-01-10' })
+  })
+})
+
+describe('чи питати про зміну наступних платежів', () => {
+  // Charges on 5 Oct, 5 Nov and 5 Dec are recorded; the next one is 5 Jan.
+  const bill = payment({ amount_kop: 150000, start_date: '2026-10-05', occurrences: 3, next_due: '2027-01-05' })
+  const charge = (over: Partial<Expense> = {}): Expense => ({
+    id: 'e1', amount_kop: 150000, category_id: null, spent_on: '2026-12-05', comment: 'Комуналка', created_at: '2026-12-05T06:00:00Z', recurring_id: 'r1', ...over,
+  })
+
+  it('питає, коли виправлено суму останнього списання', () => {
+    expect(paymentToUpdate([bill], charge(), 183000)).toBe(bill)
+    // The date of the charge was moved a few days earlier or later.
+    expect(paymentToUpdate([bill], charge({ spent_on: '2026-12-02' }), 183000)).toBe(bill)
+    expect(paymentToUpdate([bill], charge({ spent_on: '2026-12-09' }), 183000)).toBe(bill)
+  })
+  it('не питає про старіші списання', () => {
+    expect(paymentToUpdate([bill], charge({ spent_on: '2026-11-05' }), 183000)).toBeNull()
+  })
+  it('перше списання і платіж із перенесеною датою', () => {
+    const first = payment({ start_date: '2026-12-05', occurrences: 1, next_due: '2027-01-05' })
+    expect(paymentToUpdate([first], charge(), 183000)).toBe(first)
+    const moved = payment({ start_date: '2027-01-10', occurrences: 0, next_due: '2027-01-10' })
+    expect(paymentToUpdate([moved], charge(), 183000)).toBe(moved)
+    expect(paymentToUpdate([moved], charge({ spent_on: '2026-10-05' }), 183000)).toBeNull()
+  })
+  it('не питає, коли змінювати нічого', () => {
+    expect(paymentToUpdate([bill], charge(), 150000)).toBeNull() // the amount is the same
+    expect(paymentToUpdate([bill], charge({ amount_kop: 183000 }), 150000)).toBeNull() // back to the payment's amount
+    expect(paymentToUpdate([bill], charge({ recurring_id: null }), 183000)).toBeNull() // an ordinary expense
+    expect(paymentToUpdate([{ ...bill, active: false }], charge(), 183000)).toBeNull() // paused
+    expect(paymentToUpdate([], charge(), 183000)).toBeNull() // deleted or not loaded
   })
 })

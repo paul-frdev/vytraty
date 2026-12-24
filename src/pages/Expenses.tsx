@@ -19,9 +19,9 @@ import { withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
 
-interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void }
+interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void }
 
-export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted }: Props) {
+export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, onRecurringChanged, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [allTime, setAllTime] = useState(false)
@@ -56,7 +56,7 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
 
   const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => e.category_id === c.id))
   const alerts = budgetAlerts(budgets, expenses, byId)
-  const editor = useExpenseEditor({ categories, lastCategoryId: expenses[0]?.category_id ?? null, onSaved })
+  const editor = useExpenseEditor({ categories, lastCategoryId: expenses[0]?.category_id ?? null, recurring, onSaved, onRecurringChanged })
   const soon = upcoming(recurring ?? [])
   const now = currentYM()
   const isCurrentMonth = ym.y === now.y && ym.m === now.m

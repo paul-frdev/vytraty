@@ -13,21 +13,21 @@ import { shiftYM, type YM } from '../lib/month'
 import { useCountUp } from '../lib/motion'
 import { categoryColor } from '../lib/palette'
 import { NO_CATEGORY, plural, totalKop } from '../lib/stats'
-import type { Category, Expense } from '../lib/types'
+import type { Category, Expense, RecurringPayment } from '../lib/types'
 import { isAuto, otherCategory } from '../lib/unsorted'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
 const STORES_SHOWN = 5
 
-interface Props { categoryId: string; categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onBack: () => void; onSaved: () => void; onOpenUnsorted: () => void }
+interface Props { categoryId: string; categories: Category[]; catsLoading: boolean; recurring: RecurringPayment[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onBack: () => void; onSaved: () => void; onRecurringChanged: () => void; onOpenUnsorted: () => void }
 
 /** One category of the month, opened from «Підсумки»: total, stores with their sums, and the expenses. */
-export function CategoryDetail({ categoryId, categories, catsLoading, ym, onYmChange, reloadKey, onBack, onSaved, onOpenUnsorted }: Props) {
+export function CategoryDetail({ categoryId, categories, catsLoading, recurring, ym, onYmChange, reloadKey, onBack, onSaved, onRecurringChanged, onOpenUnsorted }: Props) {
   const cur = useMonthExpenses(ym, reloadKey)
   const prev = useMonthExpenses(shiftYM(ym, -1), reloadKey)
   const [store, setStore] = useState<string | null>(null)
   const [allStores, setAllStores] = useState(false)
-  const editor = useExpenseEditor({ categories, onSaved })
+  const editor = useExpenseEditor({ categories, recurring, onSaved, onRecurringChanged })
 
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const category = byId.get(categoryId)
