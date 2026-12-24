@@ -205,7 +205,7 @@ function DeleteAccount({ count }: { count: number | null }) {
     <Card padded>
       <p className="m-0 text-[15px] font-semibold text-danger">Видалити акаунт назавжди?</p>
       <p className="m-0 text-[13px] text-muted">
-        Буде видалено {count ? `${count} записів і ` : ''}усі ваші дані. Відновити їх буде неможливо, якщо немає резервної копії.
+        Буде видалено {count ? `${count} записів і ` : ''}усі ваші дані. Відновити їх буде неможливо, якщо немає резервної копії. Автоматичні копії в GitHub, якщо їх увімкнено, видаліть там окремо.
         Автоматизація Apple Pay на iPhone перестане працювати.
       </p>
       <div className="flex flex-wrap items-center gap-2">

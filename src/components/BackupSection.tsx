@@ -2,6 +2,7 @@ import { useState, type ChangeEvent } from 'react'
 import { backupToCsv, download, fetchBackup, importRows, parseBackupJson, rowsFromBackup, rowsFromCsv } from '../lib/backup'
 import { today } from '../lib/dates'
 import { Button, Card, ErrorText, Skeleton } from './ui'
+import { AutoBackupStatus } from './AutoBackupStatus'
 import { buttonClass, cn } from './styles'
 import { confirmDialog } from '../lib/confirm'
 
@@ -63,6 +64,7 @@ export function BackupSection({ onImported }: { onImported: () => void }) {
 
   return (
     <Card padded>
+      <AutoBackupStatus />
       <p className="m-0 text-[13px] text-muted">JSON зберігає все (витрати, категорії, бюджети, регулярні платежі) і підходить для відновлення. CSV відкривається в Excel чи Google Таблицях. Імпорт приймає обидва формати й не дублює витрати, які вже є.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={busy} onClick={() => exportAs('json')}>Експорт JSON</Button>
