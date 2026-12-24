@@ -7,6 +7,38 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Витрати</title>
+    <script>
+      // A page saved on the device can ask for files that a new deploy has already removed, which leaves a white screen.
+      // Then open the page once more straight from the server (?fresh skips the service worker, see vite.config.ts).
+      // Nothing saved on the device is touched. If that does not help either, say so instead of staying blank.
+      (function () {
+        var url = new URL(location.href)
+        var retried = url.searchParams.has('fresh')
+        if (retried) {
+          url.searchParams.delete('fresh')
+          history.replaceState(null, '', url)
+        }
+        var handled = false
+        function openFresh() {
+          url.searchParams.set('fresh', Date.now())
+          location.replace(url)
+        }
+        function showMessage() {
+          var root = document.getElementById('root')
+          if (!root || root.childElementCount) return
+          root.innerHTML = '<div role="alert" style="padding:64px 24px;text-align:center;font-family:system-ui,sans-serif"><p>Не вдалося завантажити застосунок. Перевірте інтернет і спробуйте ще раз.</p><button type="button" style="min-height:44px;padding:0 20px;font-size:16px">Спробувати ще раз</button></div>'
+          root.querySelector('button').onclick = openFresh
+        }
+        window.addEventListener('error', function (e) {
+          var file = e.target && (e.target.src || e.target.href)
+          if (handled || typeof file !== 'string' || file.indexOf(location.origin + '/assets/') !== 0) return
+          handled = true
+          if (!retried && navigator.onLine) openFresh()
+          else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showMessage)
+          else showMessage()
+        }, true)
+      })()
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <meta name="theme-color" content="#0f766e" />
