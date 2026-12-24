@@ -109,7 +109,7 @@ export function Login() {
     setStatus('busy')
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
     if (error) return fail(error)
-    setMessage(`Ми надіслали посилання на ${email}. Після входу задайте новий пароль у Налаштуваннях → Акаунт.`)
+    setMessage(`Ми надіслали посилання на ${email}. Після входу задайте новий пароль у боковій панелі → Особистий кабінет.`)
     setStatus('check-mail')
   }
 

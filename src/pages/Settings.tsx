@@ -3,11 +3,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { ApplePaySection } from '../components/ApplePaySection'
-import { Account, Avatar, displayName } from './Account'
 import { BackupSection } from '../components/BackupSection'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { CategoryStyleSheet } from '../components/CategoryStyleSheet'
 import { Icon } from '../components/Icon'
+import { MenuButton } from '../components/SideMenu'
 import { Button, Card, ErrorText, FieldError, Input, Loading, PageBody, PageHeader, PageTitle, SectionTitle, Skeleton } from '../components/ui'
 import { rowClass } from '../components/styles'
 import { createCategory, updateCategory } from '../lib/api'
@@ -15,10 +15,9 @@ import { CATEGORY_COLORS } from '../lib/palette'
 import { categorySchema, type CategoryForm } from '../lib/schemas'
 import type { Category } from '../lib/types'
 
-interface Props { session: Session; categories: Category[]; catsLoading: boolean; onChanged: () => void; onImported: () => void; recurringCount: number | null; onOpenRecurring: () => void; onOpenDeals: () => void }
+interface Props { session: Session; categories: Category[]; catsLoading: boolean; onChanged: () => void; onImported: () => void; onOpenMenu: () => void }
 
-export function Settings({ session, categories, catsLoading, onChanged, onImported, recurringCount, onOpenRecurring, onOpenDeals }: Props) {
-  const [showAccount, setShowAccount] = useState(false)
+export function Settings({ session, categories, catsLoading, onChanged, onImported, onOpenMenu }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [styling, setStyling] = useState<Category | null>(null)
   const [error, setError] = useState('')
@@ -39,53 +38,12 @@ export function Settings({ session, categories, catsLoading, onChanged, onImport
     })
   }
 
-  if (showAccount) return <Account session={session} onBack={() => setShowAccount(false)} />
-
   return (
     <>
-      <PageHeader><PageTitle>Налаштування</PageTitle></PageHeader>
+      <PageHeader>
+        <div className="flex min-h-11 items-center gap-1"><MenuButton onClick={onOpenMenu} /><PageTitle>Налаштування</PageTitle></div>
+      </PageHeader>
       <PageBody>
-        <button
-          type="button"
-          onClick={() => setShowAccount(true)}
-          className="mt-2 flex w-full items-center gap-3 overflow-hidden rounded-2xl border border-line bg-surface p-3 text-left text-ink transition-colors active:bg-surface-2"
-        >
-          <Avatar user={session.user} size={44} />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-[17px] font-semibold">{displayName(session.user)}</span>
-            <span className="truncate text-[13px] text-muted">Особистий кабінет · {session.user.email}</span>
-          </span>
-          <span className="text-muted"><Icon name="right" size={18} /></span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenRecurring}
-          className="mt-3 flex w-full items-center gap-3 overflow-hidden rounded-2xl border border-line bg-surface p-3 text-left text-ink transition-colors active:bg-surface-2"
-        >
-          <span className="inline-flex size-11 flex-none items-center justify-center rounded-full bg-accent-soft text-accent"><Icon name="repeat" /></span>
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-[17px] font-semibold">Регулярні платежі</span>
-            {recurringCount === null
-              ? <Skeleton className="my-1 h-3 w-56 max-w-full" />
-              : <span className="truncate text-[13px] text-muted">{recurringCount ? `Активних: ${recurringCount} · підписки, оренда, комуналка` : 'Підписки, оренда, комуналка з нагадуваннями'}</span>}
-          </span>
-          <span className="text-muted"><Icon name="right" size={18} /></span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenDeals}
-          className="mt-3 flex w-full items-center gap-3 overflow-hidden rounded-2xl border border-line bg-surface p-3 text-left text-ink transition-colors active:bg-surface-2"
-        >
-          <span className="inline-flex size-11 flex-none items-center justify-center rounded-full bg-accent-soft text-accent"><Icon name="tag" /></span>
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-[17px] font-semibold">Акції на мої товари</span>
-            <span className="truncate text-[13px] text-muted">Сільпо, Ашан, Мегамаркет: де зараз дешевше</span>
-          </span>
-          <span className="text-muted"><Icon name="right" size={18} /></span>
-        </button>
-
         <SectionTitle>Категорії</SectionTitle>
         <p className="m-0 text-[13px] text-muted">Натисніть на назву, щоб перейменувати, а на кружечок, щоб вибрати іконку й колір. Архівовані категорії зникають із форми, але старі витрати їх зберігають.</p>
         <ErrorText>{error}</ErrorText>

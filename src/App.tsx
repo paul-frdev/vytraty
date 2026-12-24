@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
+import { SideDrawer, SideLinks, type SidePage } from './components/SideMenu'
 import { ConfirmHost } from './components/ConfirmDialog'
 import { listBudgets, listCategories, listRecurring, listUnsorted, listWatch, postDueRecurring } from './lib/api'
 import { currentYM, type YM } from './lib/month'
@@ -14,6 +15,7 @@ import { ChipsSkeleton, Expenses } from './pages/Expenses'
 import { PageHeader, Skeleton } from './components/ui'
 import { Login } from './pages/Login'
 import { Budget } from './pages/Budget'
+import { Account } from './pages/Account'
 import { Settings } from './pages/Settings'
 import { CategoryDetail } from './pages/CategoryDetail'
 import { Summary } from './pages/Summary'
@@ -40,9 +42,10 @@ export default function App() {
 function Shell({ session }: { session: Session }) {
   // A tap on a reminder notification opens /?view=recurring.
   const openedFromReminder = new URLSearchParams(window.location.search).get('view') === 'recurring'
-  const [tab, setTab] = useState<Tab>(openedFromReminder ? 'settings' : 'expenses')
-  const [showRecurring, setShowRecurring] = useState(openedFromReminder)
-  const [showDeals, setShowDeals] = useState(false)
+  const [tab, setTab] = useState<Tab>('expenses')
+  // A page from the side panel opens over the current tab and goes back to it.
+  const [sidePage, setSidePage] = useState<SidePage | null>(openedFromReminder ? 'recurring' : null)
+  const [menuOpen, setMenuOpen] = useState(false)
   // Watched products with today's prices, for the «Акції сьогодні» card. Errors are ignored: before migration 0007 there is no list.
   const [watch, setWatch] = useState<WatchItem[] | null>(() => readCache<WatchItem[]>('watch') ?? null) // null while loading
   useEffect(() => { listWatch().then((w) => { setWatch(w); writeCache('watch', w) }, () => setWatch((cur) => cur ?? [])) }, [])
@@ -109,9 +112,14 @@ function Shell({ session }: { session: Session }) {
   useLayoutEffect(() => { window.scrollTo(0, 0) }, [showUnsorted])
   const openUnsorted = () => setShowUnsorted(true)
 
-  const changeTab = (t: Tab) => { setShowUnsorted(false); summaryScroll.current = 0; setSummaryCategory(null); setTab(t); setShowRecurring(false); setShowDeals(false) }
-  const openRecurring = () => { setTab('settings'); setShowRecurring(true) }
-  const openDeals = () => { setTab('settings'); setShowRecurring(false); setShowDeals(true) }
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [sidePage])
+  const openSidePage = (p: SidePage) => { setShowUnsorted(false); setSidePage(p) }
+  const closeSidePage = () => setSidePage(null)
+  const openRecurring = () => openSidePage('recurring')
+  const openDeals = () => openSidePage('deals')
+  const openMenu = () => setMenuOpen(true)
+
+  const changeTab = (t: Tab) => { setShowUnsorted(false); summaryScroll.current = 0; setSummaryCategory(null); setTab(t); setSidePage(null) }
 
   // Send expenses queued offline: on start and whenever the connection returns.
   const [online, setOnline] = useState(() => navigator.onLine)
@@ -132,28 +140,32 @@ function Shell({ session }: { session: Session }) {
 
   return (
     <div className="min-h-dvh">
-      {error && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">{error}</p>}
-      {refused > 0 && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-[200px]">Сервер не прийняв зміни ({refused}). Вони позначені в списку витрат: відкрийте, щоб виправити або видалити.</p>}
-      {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-[200px]">Немає інтернету. Показано дані, збережені на пристрої. Зміни надішлються, коли зв'язок повернеться.</p>}
-      <div className={contentClass} key={showUnsorted ? 'unsorted' : showRecurring ? 'recurring' : showDeals ? 'deals' : summaryCategory ? 'category' : tab}>
-        {showUnsorted ? <Unsorted categories={categories} catsLoading={!catsLoaded} reloadKey={dataVersion} onBack={() => setShowUnsorted(false)} onSaved={bump} /> : <>
-        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} onRecurringChanged={reloadRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} />}
+      {error && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-(--sidebar-w)">{error}</p>}
+      {refused > 0 && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-(--sidebar-w)">Сервер не прийняв зміни ({refused}). Вони позначені в списку витрат: відкрийте, щоб виправити або видалити.</p>}
+      {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-(--sidebar-w)">Немає інтернету. Показано дані, збережені на пристрої. Зміни надішлються, коли зв'язок повернеться.</p>}
+      <div className={contentClass} key={sidePage ?? (showUnsorted ? 'unsorted' : summaryCategory ? 'category' : tab)}>
+        {sidePage === 'account' && <Account session={session} onBack={closeSidePage} />}
+        {sidePage === 'recurring' && <Recurring categories={categories} catsLoading={!catsLoaded} recurring={recurring} onBack={closeSidePage} onChanged={reloadRecurring} onPosted={bump} />}
+        {sidePage === 'deals' && <Deals onBack={closeSidePage} onChanged={setWatch} />}
+        {!sidePage && (showUnsorted ? <Unsorted categories={categories} catsLoading={!catsLoaded} reloadKey={dataVersion} onBack={() => setShowUnsorted(false)} onSaved={bump} /> : <>
+        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} onRecurringChanged={reloadRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} onOpenMenu={openMenu} />}
         {tab === 'summary' && summaryCategory && <CategoryDetail categoryId={summaryCategory} categories={categories} catsLoading={!catsLoaded} recurring={recurring} onRecurringChanged={reloadRecurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onBack={() => setSummaryCategory(null)} onSaved={bump} onOpenUnsorted={openUnsorted} />}
-        {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} />}
-        {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} />}
-        {tab === 'settings' && showRecurring && <Recurring categories={categories} catsLoading={!catsLoaded} recurring={recurring} onBack={() => setShowRecurring(false)} onChanged={reloadRecurring} onPosted={bump} />}
-        {tab === 'settings' && showDeals && <Deals onBack={() => setShowDeals(false)} onChanged={setWatch} />}
-        {tab === 'settings' && !showRecurring && !showDeals && <Settings session={session} categories={categories} catsLoading={!catsLoaded} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} recurringCount={recurring?.filter((r) => r.active).length ?? null} onOpenRecurring={openRecurring} onOpenDeals={() => setShowDeals(true)} />}
-        </>}
+        {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} onOpenMenu={openMenu} />}
+        {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} onOpenMenu={openMenu} />}
+        {tab === 'settings' && <Settings session={session} categories={categories} catsLoading={!catsLoaded} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} onOpenMenu={openMenu} />}
+        </>)}
       </div>
-      <TabBar tab={tab} onChange={changeTab} />
+      <TabBar tab={sidePage ? null : tab} onChange={changeTab}>
+        <SideLinks session={session} page={sidePage} onOpen={openSidePage} />
+      </TabBar>
+      {menuOpen && <SideDrawer session={session} page={sidePage} onOpen={openSidePage} recurring={recurring} watch={watch} onClose={() => setMenuOpen(false)} />}
       <ConfirmHost />
     </div>
   )
 }
 
 // Tab switch fades the page (opacity only, so fixed children keep their position).
-const contentClass = 'mx-auto max-w-[640px] animate-fade-in pb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] lg:max-w-[840px] lg:pb-0 lg:pl-[200px]'
+const contentClass = 'mx-auto max-w-[640px] animate-fade-in pb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] lg:max-w-[880px] lg:pb-0 lg:pl-(--sidebar-w)'
 
 /** Shown while the saved session is restored: the shape of the expenses screen. */
 function AppSkeleton() {
@@ -167,7 +179,7 @@ function AppSkeleton() {
         </PageHeader>
         <ExpenseListSkeleton />
       </div>
-      <div className="fixed inset-x-0 bottom-0 h-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] border-t border-line bg-surface lg:top-0 lg:right-auto lg:h-auto lg:w-[200px] lg:border-t-0 lg:border-r" />
+      <div className="fixed inset-x-0 bottom-0 h-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] border-t border-line bg-surface lg:top-0 lg:right-auto lg:h-auto lg:w-(--sidebar-w) lg:border-t-0 lg:border-r" />
     </div>
   )
 }

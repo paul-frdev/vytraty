@@ -17,13 +17,13 @@ import type { Budget as BudgetRow, Category, RecurringPayment } from '../lib/typ
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { confirmDialog } from '../lib/confirm'
 
-interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; recurring: RecurringPayment[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void }
+interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; recurring: RecurringPayment[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void; onOpenMenu: () => void }
 
 type Editing = { budget?: BudgetRow; categoryId: string | null }
 
 const notice = 'flex animate-rise-in items-start gap-2.5 rounded-[14px] border px-3.5 py-3 text-sm [&>svg]:mt-px [&>svg]:flex-none'
 
-export function Budget({ categories, budgets, metaLoading, recurring, ym, onYmChange, reloadKey, onChanged }: Props) {
+export function Budget({ categories, budgets, metaLoading, recurring, ym, onYmChange, reloadKey, onChanged, onOpenMenu }: Props) {
   const { expenses, loading, error } = useMonthExpenses(ym, reloadKey)
   const [editing, setEditing] = useState<Editing | null>(null)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
@@ -41,7 +41,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, ym, onYmCh
   return (
     <>
       <PageHeader>
-        <MonthSwitcher ym={ym} onChange={onYmChange}><div className="text-[13px] text-muted">Бюджет</div></MonthSwitcher>
+        <MonthSwitcher ym={ym} onChange={onYmChange} onOpenMenu={onOpenMenu}><div className="text-[13px] text-muted">Бюджет</div></MonthSwitcher>
       </PageHeader>
       {metaLoading || (loading && expenses.length === 0) ? <BudgetSkeleton /> : (
       <PageBody gap>
