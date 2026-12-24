@@ -144,6 +144,32 @@ export function updateExpense(expense: Expense, input: ExpenseInput): Promise<'s
   return apply({ op: 'update', id: expense.id, row: { ...strip(expense), ...input } })
 }
 
+/**
+ * Puts several expenses into one category. Online it is a single request that changes only the category,
+ * so either all of them move or none; expenses still waiting to be sent, or all of them offline, go through the queue.
+ */
+export async function moveExpenses(expenses: Expense[], categoryId: string | null): Promise<void> {
+  const waiting = new Set(getPending().map((p) => p.id))
+  const direct = navigator.onLine ? expenses.filter((e) => !waiting.has(e.id)) : []
+  // Ids travel in the address, so a very long list is split.
+  for (let i = 0; i < direct.length; i += 100) {
+    const part = direct.slice(i, i + 100)
+    try {
+      const { error } = await supabase.from('expenses').update({ category_id: categoryId }).in('id', part.map((e) => e.id))
+      if (error) throw new DbError(error.message, error.code)
+    } catch (e) {
+      if (!isNetworkError(e)) throw e
+      for (const x of part) enqueueMove(x, categoryId)
+    }
+  }
+  for (const e of expenses) if (!direct.includes(e)) enqueueMove(e, categoryId)
+  if (getPending().length > 0) void flushPending().catch(() => {})
+}
+
+function enqueueMove(expense: Expense, categoryId: string | null) {
+  enqueue({ op: 'update', id: expense.id, row: { ...strip(expense), category_id: categoryId } })
+}
+
 export function deleteExpense(expense: Expense): Promise<'saved' | 'queued'> {
   return apply({ op: 'delete', id: expense.id, row: strip(expense) })
 }
