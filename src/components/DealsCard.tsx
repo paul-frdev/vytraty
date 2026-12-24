@@ -6,25 +6,13 @@ import { discountPercent, STORE_NAMES, topDeals } from '../lib/deals'
 import { formatKop } from '../lib/money'
 import type { WatchItem } from '../lib/types'
 
-const COLLAPSED_KEY = 'vytraty.dealsCardCollapsed'
-
-function readCollapsed(): boolean {
-  try { return localStorage.getItem(COLLAPSED_KEY) === '1' } catch { return false }
-}
-
-/** «Акції сьогодні» on the main screen: up to 3 watched products on sale. Hidden when there are none; `items` is null while loading. */
+/** «Акції сьогодні» on the main screen: up to 3 watched products on sale. Starts collapsed on every visit. Hidden when there are none; `items` is null while loading. */
 export function DealsCard({ items, onOpen }: { items: WatchItem[] | null; onOpen: () => void }) {
-  const [collapsed, setCollapsed] = useState(readCollapsed)
-  if (items === null) return <DealsSkeleton rows={collapsed ? 0 : 2} />
+  const [collapsed, setCollapsed] = useState(true)
+  if (items === null) return <DealsSkeleton />
   const deals = topDeals(items)
   if (deals.length === 0) return null
   const onSale = topDeals(items, Infinity).length
-
-  function toggle() {
-    const next = !collapsed
-    setCollapsed(next)
-    try { localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0') } catch { /* storage blocked: keep it for this visit */ }
-  }
 
   return (
     <section aria-label="Акції сьогодні" className="mb-3 animate-rise-in overflow-hidden rounded-2xl border border-accent/30 bg-surface">
@@ -36,7 +24,7 @@ export function DealsCard({ items, onOpen }: { items: WatchItem[] | null; onOpen
             {collapsed ? `${onSale} ${onSale === 1 ? 'товар' : onSale < 5 ? 'товари' : 'товарів'} зі знижкою` : 'усі →'}
           </span>
         </button>
-        <button type="button" onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? 'Розгорнути акції' : 'Згорнути акції'} className="px-3.5 py-2.5 text-muted">
+        <button type="button" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} aria-label={collapsed ? 'Розгорнути акції' : 'Згорнути акції'} className="px-3.5 py-2.5 text-muted">
           <span className={cn('inline-flex transition-transform duration-200', !collapsed && 'rotate-180')}><Icon name="chevron" size={18} /></span>
         </button>
       </div>
@@ -56,16 +44,10 @@ export function DealsCard({ items, onOpen }: { items: WatchItem[] | null; onOpen
   )
 }
 
-function DealsSkeleton({ rows }: { rows: number }) {
+function DealsSkeleton() {
   return (
     <Loading className="mb-3 overflow-hidden rounded-2xl border border-line bg-surface">
       <div className="flex items-center gap-2 px-3.5 py-3"><Skeleton className="size-[18px]" /><Skeleton className="h-4 w-32" /></div>
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex items-center gap-3 border-t border-line px-3.5 py-2.5">
-          <span className="flex flex-1 flex-col gap-1.5"><Skeleton className="h-3.5 w-28" /><Skeleton className="h-3 w-44 max-w-full" /></span>
-          <span className="flex flex-col items-end gap-1.5"><Skeleton className="h-4 w-16" /><Skeleton className="h-3 w-8" /></span>
-        </div>
-      ))}
     </Loading>
   )
 }
