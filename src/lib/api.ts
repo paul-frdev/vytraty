@@ -150,3 +150,18 @@ export async function refreshDeals(): Promise<void> {
   const body = (await res.json().catch(() => null)) as { error?: string } | null
   if (!res.ok) throw new Error(body?.error ?? `Помилка сервера (${res.status}).`)
 }
+
+export type AutoBackup = { configured: false } | { configured: true; last: string | null; url: string }
+
+/** The weekly copy kept outside Supabase (api/backup.ts): `status` reads the date of the last one, `run` makes one now. */
+export async function autoBackup(action: 'status' | 'run'): Promise<AutoBackup> {
+  const { data } = await supabase.auth.getSession()
+  const res = await fetch('/api/backup', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${data.session?.access_token ?? ''}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ action }),
+  })
+  const body = (await res.json().catch(() => null)) as (AutoBackup & { error?: string }) | null
+  if (!res.ok || !body) throw new Error(body?.error ?? `Помилка сервера (${res.status}).`)
+  return body
+}

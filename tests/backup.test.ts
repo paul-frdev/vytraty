@@ -117,6 +117,26 @@ describe('JSON: резервна копія', () => {
     expect(fake.db.tables.recurring_payments).toHaveLength(1)
   })
 
+  it('дві однакові покупки за день відновлюються обидві, а повторний імпорт не додає третю', async () => {
+    const file = sample()
+    file.expenses = [exp('m1', '2026-12-02', 800, 'c-food', 'Метро'), exp('m2', '2026-12-02', 800, 'c-food', 'Метро')]
+    expect((await importRows(rowsFromBackup(file), file)).added).toBe(2)
+    expect(await importRows(rowsFromBackup(file), file)).toMatchObject({ added: 0, skipped: 2 })
+    fake.db.tables.expenses.pop()
+    expect(await importRows(rowsFromBackup(file), file)).toMatchObject({ added: 1, skipped: 1 })
+  })
+
+  it('категорія без витрат відновлюється разом зі своїм лімітом, архівна залишається в архіві', async () => {
+    const file = sample()
+    file.categories.push(cat('c-gift', 'Подарунки', 3), { ...cat('c-old', 'Старе', 4), archived: true })
+    file.budgets.push({ id: 'b3', category_id: 'c-gift', monthly_limit_kop: 50000, warn_at_percent: 80 })
+    await importRows(rowsFromBackup(file), file)
+    const back = await fetchBackup()
+    const gift = back.categories.find((c) => c.name === 'Подарунки')!
+    expect(back.budgets.find((b) => b.category_id === gift.id)?.monthly_limit_kop).toBe(50000)
+    expect(back.categories.filter((c) => c.archived).map((c) => c.name)).toEqual(['Старе'])
+  })
+
   it('старі копії без регулярних платежів теж імпортуються', async () => {
     const { recurring: _, ...old } = sample()
     expect((await importRows(rowsFromBackup(old), old)).recurring).toBe(0)

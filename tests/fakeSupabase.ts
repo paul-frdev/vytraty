@@ -37,7 +37,7 @@ export function createFakeSupabase() {
           const exists = p.id !== undefined && rows.some((r) => r.id === p.id)
           if (exists && op === 'upsert' && ignoreDuplicates) continue
           if (exists) return { data: null, error: { message: 'duplicate key', code: '23505' } }
-          const row = { archived: false, id: `${name}-${++seq}`, ...p } as Row
+          const row = { archived: false, created_at: '2026-01-01T00:00:00Z', id: `${name}-${++seq}`, ...p } as Row
           rows.push(row)
           added.push(row)
         }

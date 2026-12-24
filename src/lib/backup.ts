@@ -108,25 +108,29 @@ const key = (r: { spent_on: string; period_end?: string | null; amount_kop: numb
   [r.spent_on, r.period_end ?? '', r.amount_kop, r.category.toLowerCase(), (r.comment ?? '').trim()].join('|')
 
 /**
- * Adds rows that are not already present (same date, amount, category and comment),
+ * Adds rows that are not already present (same date, amount, category and comment; two identical
+ * purchases in the file stay two),
  * creating missing categories by name. Safe to run twice on the same file.
  */
 export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): Promise<ImportResult> {
   const current = await fetchBackup()
   const catByName = new Map(current.categories.map((c) => [c.name.toLowerCase(), c]))
   const names = new Map(current.categories.map((c) => [c.id, c.name]))
-  const existing = new Set(current.expenses.map((e) => key({ ...e, category: names.get(e.category_id ?? '') ?? 'Інше' })))
+  const existing = new Map<string, number>()
+  for (const e of current.expenses) {
+    const k = key({ ...e, category: names.get(e.category_id ?? '') ?? 'Інше' })
+    existing.set(k, (existing.get(k) ?? 0) + 1)
+  }
 
   let newCategories = 0
-  // Categories used by recurring payments in the file are created too, even if no expense uses them.
-  const recurringCats = (budgetsFrom?.recurring ?? []).map((r) => budgetsFrom!.categories.find((c) => c.id === r.category_id)?.name).filter((n): n is string => !!n)
-  const needed = [...new Set([...rows.map((r) => r.category), ...recurringCats])].filter((n) => !catByName.has(n.toLowerCase()))
+  // A JSON backup brings all its categories, even if no expense uses them: limits and recurring payments may.
+  const needed = [...new Set([...rows.map((r) => r.category), ...(budgetsFrom?.categories ?? []).map((c) => c.name)])].filter((n) => !catByName.has(n.toLowerCase()))
   let order = Math.max(0, ...current.categories.map((c) => c.sort_order))
   for (const name of needed) {
     const src = budgetsFrom?.categories.find((c) => c.name.toLowerCase() === name.toLowerCase())
     const { data, error } = await supabase
       .from('categories')
-      .insert({ name, color: src?.color ?? CATEGORY_COLORS[(current.categories.length + newCategories) % CATEGORY_COLORS.length], icon: src?.icon ?? null, sort_order: ++order })
+      .insert({ name, color: src?.color ?? CATEGORY_COLORS[(current.categories.length + newCategories) % CATEGORY_COLORS.length], icon: src?.icon ?? null, sort_order: ++order, archived: src?.archived ?? false })
       .select('id, name, icon, color, sort_order, archived')
       .single()
     if (error) throw new Error(error.message)
@@ -138,8 +142,8 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
   let skipped = 0
   for (const r of rows) {
     const k = key(r)
-    if (existing.has(k)) { skipped++; continue }
-    existing.add(k)
+    const same = existing.get(k) ?? 0
+    if (same > 0) { existing.set(k, same - 1); skipped++; continue }
     toInsert.push({ spent_on: r.spent_on, period_end: r.period_end, amount_kop: r.amount_kop, category_id: catByName.get(r.category.toLowerCase())!.id, comment: r.comment, ...(r.icon ? { icon: r.icon } : {}) })
   }
   for (let i = 0; i < toInsert.length; i += 500) {
