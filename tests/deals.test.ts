@@ -1,4 +1,7 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { DealsCard } from '../src/components/DealsCard'
 import { checkedLabel, discountPercent, topDeals, untilLabel } from '../src/lib/deals'
 
 describe('акції: підписи', () => {
@@ -33,5 +36,12 @@ describe('акції: картка на головному екрані', () => 
   })
   it('немає акцій — порожньо (картка не показується)', () => {
     expect(topDeals([{ query: 'молоко', offers: [o(50, null)] }])).toEqual([])
+  })
+  it('на початку згорнута: видно кількість, а не товари', () => {
+    const items = [{ id: '1', query: 'гречка', offers: [o(90, 100)], checked_at: null }]
+    const html = renderToStaticMarkup(createElement(DealsCard, { items, onOpen: () => {} }))
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).toContain('1 товар зі знижкою')
+    expect(html).not.toContain('гречка')
   })
 })
