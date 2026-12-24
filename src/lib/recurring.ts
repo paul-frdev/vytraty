@@ -82,6 +82,19 @@ export function plannedThisMonth(list: RecurringPayment[], expenses: Pick<Expens
   return sum
 }
 
+/**
+ * The payment whose next charges may need the amount just given to one of its expenses (bills differ month to month),
+ * or null when there is nothing to ask: the amount did not change, the payment already has it, is paused or deleted,
+ * or the expense is an older charge, which says nothing about the next ones.
+ */
+export function paymentToUpdate(list: RecurringPayment[], expense: Expense, newKop: number): RecurringPayment | null {
+  if (!expense.recurring_id || newKop === expense.amount_kop) return null
+  const r = list.find((x) => x.id === expense.recurring_id)
+  if (!r || !r.active || r.amount_kop === newKop) return null
+  // Compared with the charge before the last one, so a last charge moved a few days earlier still counts as the last.
+  return expense.spent_on > recurringDate(r.start_date, r.frequency, r.occurrences - 2) ? r : null
+}
+
 /** Resuming a paused payment skips the charges it missed: the next one is today or later. */
 export function resumePatch(r: RecurringPayment): Pick<RecurringPayment, 'occurrences' | 'next_due' | 'active'> {
   const n = Math.max(r.occurrences, chargesUntil(r.start_date, r.frequency, toIsoDate(new Date(Date.now() - 86_400_000))))
