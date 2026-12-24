@@ -15,7 +15,7 @@ import { sendNotification, setVapidDetails } from 'web-push'
 interface Reminder { user_id: string; title: string; amount_kop: number; next_due: string; days_left: number }
 interface Subscription { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }
 interface Notice { title: string; body: string; tag: string; url?: string } // url: what a tap opens; public/push-sw.js opens «Регулярні платежі» without it
-interface Spent { id: string; amount_kop: number; category_id: string | null }
+interface Spent { id: string; amount_kop: number; category_id: string | null; recurring_id: string | null }
 
 const supabaseUrl = () => (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
 const anonKey = () => process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? ''
@@ -72,7 +72,7 @@ async function expensesBetween(userId: string, from: string, to: string): Promis
   const rows: Spent[] = []
   for (;;) {
     const after = rows.length ? `&id=gt.${rows[rows.length - 1].id}` : ''
-    const page = await db<Spent[]>(`/rest/v1/expenses?select=id,amount_kop,category_id&user_id=eq.${userId}&spent_on=gte.${from}&spent_on=lt.${to}&order=id&limit=1000${after}`)
+    const page = await db<Spent[]>(`/rest/v1/expenses?select=id,amount_kop,category_id,recurring_id&user_id=eq.${userId}&spent_on=gte.${from}&spent_on=lt.${to}&order=id&limit=1000${after}`)
     rows.push(...page)
     if (page.length < 1000) return rows
   }
@@ -100,7 +100,10 @@ async function monthSummary(userId: string, today: string): Promise<Notice | nul
   }
 }
 
-/** «За тиждень: 3 900 ₴. На 600 ₴ менше, ніж тижнем раніше» for the seven days before `today` (a Monday); null when nothing was spent. */
+/**
+ * «За тиждень: 12 900 ₴. Без регулярних: 3 900 ₴, на 600 ₴ менше, ніж тижнем раніше» for the seven days before `today` (a Monday);
+ * null when nothing was spent. Weeks are compared without recurring payments, so rent does not hide the difference.
+ */
 async function weekSummary(userId: string, today: string): Promise<Notice | null> {
   const daysAgo = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86_400_000)
   const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -110,15 +113,24 @@ async function weekSummary(userId: string, today: string): Promise<Notice | null
   const before = await expensesBetween(userId, iso(daysAgo(14)), from)
 
   const sum = (rows: Spent[]) => rows.reduce((s, e) => s + e.amount_kop, 0)
-  // Rounded first, so the difference always matches the two totals as they are shown.
+  const own = (rows: Spent[]) => rows.filter((e) => !e.recurring_id)
+  const hryvnias = (n: number) => `${whole.format(n)} ₴`
+  // Rounded first, so the difference always matches the two sums as they are shown.
   const total = Math.round(sum(week) / 100)
-  const diff = total - Math.round(sum(before) / 100)
-  let body = `На ${whole.format(Math.abs(diff))} ₴ ${diff < 0 ? 'менше' : 'більше'}, ніж тижнем раніше`
-  if (diff === 0) body = 'Стільки ж, як тижнем раніше'
+  const ownTotal = Math.round(sum(own(week)) / 100)
+  const diff = ownTotal - Math.round(sum(own(before)) / 100)
+  const compared = diff === 0 ? 'стільки ж, як тижнем раніше' : `на ${hryvnias(Math.abs(diff))} ${diff < 0 ? 'менше' : 'більше'}, ніж тижнем раніше`
   // Nothing to compare with (the first week of use, or a break): the dates instead.
-  if (before.length === 0) body = `${day.format(daysAgo(7))} – ${day.format(daysAgo(1))}`
+  const dates = `${day.format(daysAgo(7))} – ${day.format(daysAgo(1))}`
+  const parts = [
+    // Also when only the week before had recurring payments: it tells what is compared.
+    ...([...week, ...before].some((e) => e.recurring_id) ? [`без регулярних: ${hryvnias(ownTotal)}`] : []),
+    own(before).length ? compared : dates,
+  ]
+  const text = parts.join(', ')
+  const body = text.charAt(0).toUpperCase() + text.slice(1)
   return {
-    title: `За тиждень: ${whole.format(total)} ₴`,
+    title: `За тиждень: ${hryvnias(total)}`,
     body,
     tag: `week-${from}`,
     // The month of the week's last day: on Monday the 1st the current month is still empty.

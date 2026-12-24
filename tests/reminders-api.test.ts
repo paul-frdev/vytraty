@@ -47,7 +47,7 @@ describe('нагадування: щоденний запуск GET /api/reminde
 })
 
 describe('підсумки місяця й тижня', () => {
-  type Row = { id: string; user_id: string; amount_kop: number; category_id: string | null; spent_on: string }
+  type Row = { id: string; user_id: string; amount_kop: number; category_id: string | null; spent_on: string; recurring_id?: string }
   let expenses: Row[]
   let today: string
   let reminders: unknown[]
@@ -161,6 +161,18 @@ describe('підсумки місяця й тижня', () => {
       push.sendNotification.mockClear()
       expenses = expenses.filter((e) => e.spent_on >= '2026-12-14')
       expect(await text()).toEqual([['За тиждень: 4 500 ₴', '14 грудня – 20 грудня']])
+    })
+
+    it('з регулярними платежами показує обидві суми, а тижні порівнює без них', async () => {
+      const rent = (id: number, spent_on: string): Row => ({ ...row(id, 900_000, 'rent', spent_on), recurring_id: 'r1' })
+      expenses.push(rent(7, '2026-12-15'))
+      expect(await text()).toEqual([['За тиждень: 12 900 ₴', 'Без регулярних: 3 900 ₴, на 600 ₴ менше, ніж тижнем раніше']])
+      push.sendNotification.mockClear()
+      expenses[6] = rent(7, '2026-12-08') // only the week before
+      expect(await text()).toEqual([['За тиждень: 3 900 ₴', 'Без регулярних: 3 900 ₴, на 600 ₴ менше, ніж тижнем раніше']])
+      push.sendNotification.mockClear()
+      expenses = [rent(7, '2026-12-08'), rent(8, '2026-12-15')] // nothing else in either week
+      expect(await text()).toEqual([['За тиждень: 9 000 ₴', 'Без регулярних: 0 ₴, 14 грудня – 20 грудня']])
     })
 
     it('понеділок 1-го числа: обидва підсумки, а дотик до тижня відкриває минулий місяць', async () => {
