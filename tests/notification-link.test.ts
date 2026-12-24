@@ -15,6 +15,10 @@ describe('дотик до сповіщення', () => {
       expect(openedFromNotification(`?view=summary${month}`)).toEqual({ view: 'summary', ym: { y: 2026, m: 11 } })
     }
   })
+  it('підсумок тижня відкриває витрати вказаного місяця, без місяця поточного', () => {
+    expect(openedFromNotification('?view=expenses&month=2026-12')).toEqual({ view: 'expenses', ym: { y: 2026, m: 11 } })
+    expect(openedFromNotification('?view=expenses')).toEqual({ view: 'expenses', ym: { y: 2027, m: 0 } })
+  })
   it('нагадування про платіж відкриває регулярні платежі, звичайний запуск нічого', () => {
     expect(openedFromNotification('?view=recurring')).toEqual({ view: 'recurring' })
     expect(openedFromNotification('')).toBeNull()
