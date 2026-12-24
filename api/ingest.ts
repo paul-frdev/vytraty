@@ -112,6 +112,7 @@ export async function POST(request: Request): Promise<Response> {
   const data = (await res.json().catch(() => null)) as { status?: string; id?: string; category?: string | null; message?: string; code?: string } | null
   if (!res.ok) {
     if (data?.code === '28000') return json(401, { error: 'Невірний або відкликаний ключ.' })
+    if (res.status === 429) return json(429, { error: data?.message ?? 'Забагато записів за годину.' })
     return json(res.status === 400 ? 400 : 502, { error: data?.message ?? 'Помилка бази даних.' })
   }
   const uah = (amountKop / 100).toFixed(2)

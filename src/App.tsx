@@ -32,7 +32,7 @@ export default function App() {
     )
   }
   if (loading) return <AppSkeleton />
-  return session ? <Shell session={session} /> : <Login />
+  return session ? <Shell key={session.user.id} session={session} /> : <Login />
 }
 
 function Shell({ session }: { session: Session }) {

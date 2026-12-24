@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
+import { claimDevice } from './account'
 import { supabase } from './supabase'
 
 export function useSession() {
@@ -8,10 +9,14 @@ export function useSession() {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
+      if (data.session) claimDevice(data.session.user.id)
       setSession(data.session)
       setLoading(false)
     })
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s))
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => {
+      if (s) claimDevice(s.user.id)
+      setSession(s)
+    })
     return () => data.subscription.unsubscribe()
   }, [])
 

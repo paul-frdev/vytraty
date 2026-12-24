@@ -6,6 +6,14 @@ import { supabase } from './supabase'
  */
 const PREFIX = 'vytraty.cache.'
 const MONTHS_KEPT = 24
+const SERVICE_WORKER_CACHE = 'supabase-data' // same name as in vite.config.ts
+
+// Off after sign-out, so a request that was still running cannot save its answer on the device.
+let writable = true
+
+export function allowCache(): void {
+  writable = true
+}
 
 export function readCache<T>(key: string): T | undefined {
   try {
@@ -17,6 +25,7 @@ export function readCache<T>(key: string): T | undefined {
 }
 
 export function writeCache(key: string, value: unknown): void {
+  if (!writable) return
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value))
     if (key.startsWith('month.')) pruneMonths()
@@ -31,10 +40,18 @@ function pruneMonths() {
   for (const k of months.slice(0, Math.max(0, months.length - MONTHS_KEPT))) localStorage.removeItem(k)
 }
 
+/** Copies of server answers that the service worker keeps for offline use. */
+export function clearServerCopies(): void {
+  if (typeof caches !== 'undefined') void caches.delete(SERVICE_WORKER_CACHE).catch(() => undefined)
+}
+
 export function clearCache(): void {
+  clearServerCopies()
   for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX)) localStorage.removeItem(k)
 }
 
 supabase.auth.onAuthStateChange((event) => {
-  if (event === 'SIGNED_OUT') clearCache()
+  if (event !== 'SIGNED_OUT') return
+  writable = false
+  clearCache()
 })

@@ -118,6 +118,11 @@ export async function deletePushSubscription(endpoint: string): Promise<void> {
   check(await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint))
 }
 
+/** Stops notifications on all of the user's devices (RLS limits the delete to their own rows). */
+export async function deleteAllPushSubscriptions(): Promise<void> {
+  check(await supabase.from('push_subscriptions').delete().not('id', 'is', null))
+}
+
 /** Asks the server to send a test notification to all of the user's devices. */
 export async function sendTestPush(): Promise<void> {
   const { data } = await supabase.auth.getSession()

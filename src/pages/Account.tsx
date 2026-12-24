@@ -7,7 +7,7 @@ import { Button, Card, ErrorText, FieldError, Input, PageBody, PageHeader, PageT
 import { cn, rowClass } from '../components/styles'
 import { nameSchema, passwordSchema, type NameForm, type PasswordForm } from '../lib/schemas'
 import { supabase } from '../lib/supabase'
-import { DELETE_WORD, deleteAccount, deleteConfirmed } from '../lib/account'
+import { DELETE_WORD, deleteAccount, deleteConfirmed, signOut } from '../lib/account'
 import { backupToCsv, download, fetchBackup } from '../lib/backup'
 
 export function displayName(user: User): string {
@@ -79,6 +79,14 @@ export function Account({ session, onBack }: { session: Session; onBack: () => v
     if (await run(() => supabase.auth.updateUser({ password }), 'Пароль збережено. Тепер можна входити за email і паролем.')) passForm.reset()
   })
 
+  async function leave(scope: 'local' | 'global') {
+    setBusy(true); setError(''); setNote('')
+    const err = await signOut(scope)
+    // On success this screen disappears.
+    setBusy(false)
+    if (err) setError(err)
+  }
+
   function linkGoogle() {
     run(() => supabase.auth.linkIdentity({ provider: 'google', options: { redirectTo: window.location.origin } }), '')
   }
@@ -146,8 +154,8 @@ export function Account({ session, onBack }: { session: Session; onBack: () => v
 
         <SectionTitle>Сесії</SectionTitle>
         <Card padded>
-          <Button variant="secondary" onClick={() => supabase.auth.signOut()}>Вийти</Button>
-          <Button variant="link" className="text-[13px]" onClick={() => supabase.auth.signOut({ scope: 'global' })}>Вийти на всіх пристроях</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => leave('local')}>Вийти</Button>
+          <Button variant="link" className="text-[13px]" disabled={busy} onClick={() => leave('global')}>Вийти на всіх пристроях</Button>
         </Card>
 
         <SectionTitle>Видалення акаунта</SectionTitle>
