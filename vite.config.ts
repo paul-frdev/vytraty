@@ -28,6 +28,8 @@ export default defineConfig({
       workbox: {
         importScripts: ['push-sw.js'],
         navigateFallback: '/index.html',
+        // index.html opens /?fresh=… when its files are missing: that request must reach the server.
+        navigateFallbackDenylist: [/[?&]fresh=/],
         runtimeCaching: [
           {
             // Data reads from Supabase: fresh when online, last copy when offline. Deleted on sign-out (src/lib/cache.ts).
