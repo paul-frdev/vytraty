@@ -13,9 +13,9 @@ import { byCategory, totalKop, upToDay } from '../lib/stats'
 import type { Category } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
-interface Props { categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onOpenCategory: (id: string) => void }
+interface Props { categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onOpenCategory: (id: string) => void; onOpenMenu: () => void }
 
-export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, onOpenCategory }: Props) {
+export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, onOpenCategory, onOpenMenu }: Props) {
   const cur = useMonthExpenses(ym, reloadKey)
   const prev = useMonthExpenses(shiftYM(ym, -1), reloadKey)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
@@ -40,7 +40,7 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, on
   return (
     <>
       <PageHeader>
-        <MonthSwitcher ym={ym} onChange={onYmChange} />
+        <MonthSwitcher ym={ym} onChange={onYmChange} onOpenMenu={onOpenMenu} />
       </PageHeader>
       {catsLoading || (loading && total === 0) ? <SummarySkeleton /> : (
       <PageBody gap>
