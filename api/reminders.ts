@@ -15,7 +15,7 @@ import { sendNotification, setVapidDetails } from 'web-push'
 interface Reminder { user_id: string; title: string; amount_kop: number; next_due: string; days_left: number }
 interface Subscription { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }
 interface Notice { title: string; body: string; tag: string; url?: string } // url: what a tap opens; public/push-sw.js opens «Регулярні платежі» without it
-interface Spent { id: string; amount_kop: number; category_id: string | null; recurring_id: string | null }
+interface Spent { id: string; amount_kop: number; category_id: string | null; recurring_id: string | null; splits?: { category_id: string; amount_kop: number }[] | null }
 
 const supabaseUrl = () => (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
 const anonKey = () => process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? ''
@@ -72,7 +72,8 @@ async function expensesBetween(userId: string, from: string, to: string): Promis
   const rows: Spent[] = []
   for (;;) {
     const after = rows.length ? `&id=gt.${rows[rows.length - 1].id}` : ''
-    const page = await db<Spent[]>(`/rest/v1/expenses?select=id,amount_kop,category_id,recurring_id&user_id=eq.${userId}&spent_on=gte.${from}&spent_on=lt.${to}&order=id&limit=1000${after}`)
+    // '*' because `splits` exists only after migration 0011, and naming it would fail before that.
+    const page = await db<Spent[]>(`/rest/v1/expenses?select=*&user_id=eq.${userId}&spent_on=gte.${from}&spent_on=lt.${to}&order=id&limit=1000${after}`)
     rows.push(...page)
     if (page.length < 1000) return rows
   }
@@ -87,7 +88,12 @@ async function monthSummary(userId: string, today: string): Promise<Notice | nul
   if (spent.length === 0) return null
 
   const byCategory = new Map<string | null, number>()
-  for (const e of spent) byCategory.set(e.category_id, (byCategory.get(e.category_id) ?? 0) + e.amount_kop)
+  const add = (id: string | null, kop: number) => byCategory.set(id, (byCategory.get(id) ?? 0) + kop)
+  for (const e of spent) {
+    // A split receipt counts in each of its categories, like in src/lib/splits.ts.
+    add(e.category_id, e.amount_kop)
+    for (const p of e.splits ?? []) { add(p.category_id, p.amount_kop); add(e.category_id, -p.amount_kop) }
+  }
   const [topId, topKop] = [...byCategory].sort((a, b) => b[1] - a[1])[0]
   const names = topId ? await db<{ name: string }[]>(`/rest/v1/categories?select=name&id=eq.${topId}`) : []
   const hryvnias = (kop: number) => `${whole.format(kop / 100)} ₴`

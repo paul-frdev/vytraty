@@ -76,7 +76,7 @@ beforeEach(() => {
       { ...common, id: 'c9', user_id: OTHER, name: 'Чуже', icon: null, color: null, sort_order: 1, archived: false },
     ],
     expenses: [
-      { ...common, id: 'e1', amount_kop: 800, category_id: 'c1', spent_on: '2026-12-03', period_end: null, comment: 'Метро', icon: null, recurring_id: null },
+      { ...common, id: 'e1', amount_kop: 800, category_id: 'c1', spent_on: '2026-12-03', period_end: null, comment: 'Метро', icon: null, splits: [{ category_id: 'c2', amount_kop: 300 }], recurring_id: null },
       { ...common, id: 'e2', amount_kop: 800, category_id: 'c1', spent_on: '2026-12-03', period_end: null, comment: 'Метро', icon: null, recurring_id: null },
       { ...common, id: 'e0', user_id: OTHER, amount_kop: 777, category_id: 'c9', spent_on: '2026-12-03', period_end: null, comment: 'Чуже', icon: null, recurring_id: null },
       { ...common, id: 'e3', amount_kop: 1500000, category_id: 'c1', spent_on: '2026-12-01', period_end: '2026-12-31', comment: 'Оренда «дім»\n☕', icon: '🏠', recurring_id: 'r1' },
@@ -135,6 +135,7 @@ describe('автоматична копія: щоденний запуск', () 
       ['2026-12-03', 800, 'Їжа', 'Метро', null, undefined],
       ['2026-12-03', 800, 'Їжа', 'Метро', null, undefined],
     ])
+    expect(back.expenses.flatMap((e) => e.splits ?? []).map((p) => [name(p.category_id), p.amount_kop])).toEqual([['Подарунки', 300]])
     expect(back.budgets.map((b) => [name(b.category_id), b.monthly_limit_kop])).toEqual([['Подарунки', 50000]])
     expect(back.recurring).toMatchObject([{ title: 'Оренда', occurrences: 1, next_due: '2027-01-01' }])
   })

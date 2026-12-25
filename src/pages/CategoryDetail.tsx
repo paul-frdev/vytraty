@@ -12,6 +12,7 @@ import { formatKop } from '../lib/money'
 import { shiftYM, type YM } from '../lib/month'
 import { useCountUp } from '../lib/motion'
 import { categoryColor } from '../lib/palette'
+import { partsIn } from '../lib/splits'
 import { NO_CATEGORY, plural, totalKop } from '../lib/stats'
 import type { Category, Expense, RecurringPayment } from '../lib/types'
 import { isAuto, otherCategory } from '../lib/unsorted'
@@ -31,11 +32,12 @@ export function CategoryDetail({ categoryId, categories, catsLoading, recurring,
 
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const category = byId.get(categoryId)
-  const mine = (e: Expense) => (e.category_id ?? NO_CATEGORY) === categoryId
+  // Split receipts come with only the part that belongs to this category.
+  const mine = (all: Expense[]) => partsIn(all, categoryId === NO_CATEGORY ? null : categoryId)
 
-  const expenses = cur.expenses.filter(mine)
+  const expenses = mine(cur.expenses)
   // «Інше» with Apple Pay purchases: their shops can be sorted into other categories.
-  const canSort = (categoryId === NO_CATEGORY || categoryId === otherCategory(categories)?.id) && expenses.some(isAuto)
+  const canSort = (categoryId === NO_CATEGORY || categoryId === otherCategory(categories)?.id) && expenses.some((e) => isAuto(e) && (e.whole ?? e).category_id === e.category_id)
   const total = totalKop(expenses)
   const monthTotal = totalKop(cur.expenses)
   const shownTotal = useCountUp(total)
@@ -70,7 +72,7 @@ export function CategoryDetail({ categoryId, categories, catsLoading, recurring,
                 : 'Цього місяця витрат у цій категорії немає.'}
             </span>
             <span className="text-[32px] font-bold">{formatKop(shownTotal)}</span>
-            {prev.loading ? <Skeleton className="h-4 w-64 max-w-full" /> : <MonthDiff ym={ym} expenses={expenses} prevExpenses={prev.expenses.filter(mine)} />}
+            {prev.loading ? <Skeleton className="h-4 w-64 max-w-full" /> : <MonthDiff ym={ym} expenses={expenses} prevExpenses={mine(prev.expenses)} />}
           </Card>
 
           {canSort && (

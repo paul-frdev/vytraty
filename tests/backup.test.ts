@@ -47,7 +47,7 @@ describe('CSV: експорт і імпорт назад без втрат', () 
   it('усі поля витрати повертаються такими ж', () => {
     const b = sample()
     const csv = backupToCsv(b)
-    expect(csv.split('\r\n')[0]).toBe('\ufeffДата;Сума;Категорія;Коментар;Період до')
+    expect(csv.split('\r\n')[0]).toBe('\ufeffДата;Сума;Категорія;Коментар;Період до;Поділ')
     const { rows, errors } = rowsFromCsv(csv)
     expect(errors).toEqual([])
     expect(rows).toEqual(rowsFromBackup(b))
@@ -147,6 +147,45 @@ describe('JSON: резервна копія', () => {
     const res = await importRows(rowsFromCsv('Дата;Сума;Категорія\n2026-12-01;10;ЇЖА').rows)
     expect(res.newCategories).toBe(0)
     expect(fake.db.tables.expenses[0].category_id).toBe('mine')
+  })
+})
+
+describe('поділ чека', () => {
+  const split = () => {
+    const file = sample()
+    file.categories.push(cat('c-chem', 'Хімія | 5,00 засоби', 3), cat('c-pets', 'Тварини', 4))
+    file.expenses[0] = { ...file.expenses[0], splits: [{ category_id: 'c-chem', amount_kop: 18000 }, { category_id: 'c-pets', amount_kop: 5050 }] }
+    return file
+  }
+  const restored = async () => {
+    const back = await fetchBackup()
+    const names = new Map(back.categories.map((c) => [c.id, c.name]))
+    return back.expenses.filter((e) => 'splits' in e).map((e) => [e.amount_kop, names.get(e.category_id!), e.splits!.map((p) => [names.get(p.category_id), p.amount_kop])])
+  }
+
+  it('JSON: частини відновлюються у своїх категоріях, без дублів при повторі', async () => {
+    const file = split()
+    await importRows(rowsFromBackup(file), file)
+    expect(await restored()).toEqual([[125050, 'Їжа', [['Хімія | 5,00 засоби', 18000], ['Тварини', 5050]]]])
+    expect(await importRows(rowsFromBackup(file), file)).toMatchObject({ added: 0, skipped: 3 })
+  })
+
+  it('CSV: один рядок на чек, назад без втрат', async () => {
+    const file = split()
+    file.categories[2].name = 'Побутова хімія'
+    const csv = backupToCsv(file)
+    expect(csv).toContain(';"180,00 Побутова хімія | 50,50 Тварини"')
+    const { rows, errors } = rowsFromCsv(csv)
+    expect(errors).toEqual([])
+    expect(rows).toEqual(rowsFromBackup(file))
+    await importRows(rows) // creates the parts' categories too
+    expect(await restored()).toEqual([[125050, 'Їжа', [['Побутова хімія', 18000], ['Тварини', 5050]]]])
+  })
+
+  it('CSV: незрозумілий або завеликий поділ → пояснення', () => {
+    const { rows, errors } = rowsFromCsv('Дата;Сума;Категорія;Поділ\n2026-12-01;100;Їжа;абв\n2026-12-01;100;Їжа;"100,00 Хімія"\n')
+    expect(rows).toEqual([])
+    expect(errors).toEqual(['Рядок 2: незрозумілий поділ «абв»', 'Рядок 3: незрозумілий поділ «100,00 Хімія»'])
   })
 })
 

@@ -7,6 +7,12 @@ export interface Category {
   archived: boolean
 }
 
+/** A part of a receipt that belongs to another category. */
+export interface Split {
+  category_id: string
+  amount_kop: number
+}
+
 export interface Expense {
   id: string
   amount_kop: number
@@ -15,13 +21,14 @@ export interface Expense {
   period_end?: string | null // YYYY-MM-DD, inclusive; null = a single-day expense
   comment: string | null
   icon?: string | null // own emoji; null/absent = the category's badge (migration 0009)
+  splits?: Split[] | null // parts in other categories; the rest is in category_id (migration 0011, see lib/splits.ts)
   created_at: string
   recurring_id?: string | null // added automatically from a recurring payment
   pending?: true // changed offline, not yet on the server
   pendingError?: string // the server refused the offline change; the person can edit or delete it
 }
 
-export type ExpenseInput = Pick<Expense, 'amount_kop' | 'category_id' | 'spent_on' | 'period_end' | 'comment' | 'icon'>
+export type ExpenseInput = Pick<Expense, 'amount_kop' | 'category_id' | 'spent_on' | 'period_end' | 'comment' | 'icon' | 'splits'>
 
 export interface Budget {
   id: string

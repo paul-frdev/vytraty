@@ -14,7 +14,8 @@ import { DealsCard } from '../components/DealsCard'
 import { UnsortedCard } from '../components/UnsortedCard'
 import { otherCategory } from '../lib/unsorted'
 import { dueLabel, plannedThisMonth, upcoming } from '../lib/recurring'
-import { dailyAllowance, totalKop } from '../lib/stats'
+import { partsIn, portions } from '../lib/splits'
+import { budgetStatus, dailyAllowance, spentFor, totalKop } from '../lib/stats'
 import { withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
@@ -48,13 +49,12 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
 
   const source = searchAll ? withPending(allRows?.rows ?? [], '0001-01-01', '9999-12-31') : expenses
   const allLoading = searchAll && !allRows?.rows && !allRows?.error
-  const visible = source.filter((e) => {
-    if (filter && e.category_id !== filter) return false
-    return matches ? matches(e) : true
-  })
+  const found = matches ? source.filter(matches) : source
+  // With a category picked, a split receipt shows only its part there.
+  const visible = filter ? partsIn(found, filter) : found
   const visibleTotal = visible.reduce((s, e) => s + e.amount_kop, 0)
 
-  const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => e.category_id === c.id))
+  const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => portions(e).has(c.id)))
   const alerts = budgetAlerts(budgets, expenses, byId)
   const editor = useExpenseEditor({ categories, lastCategoryId: expenses[0]?.category_id ?? null, recurring, onSaved, onRecurringChanged })
   const soon = upcoming(recurring ?? [])
@@ -163,8 +163,7 @@ export function ChipsSkeleton() {
 function budgetAlerts(budgets: Budget[], expenses: Expense[], byId: Map<string, Category>) {
   return budgets
     .map((b) => {
-      const spent = expenses.filter((e) => b.category_id === null || e.category_id === b.category_id).reduce((s, e) => s + e.amount_kop, 0)
-      const pct = Math.round((spent / b.monthly_limit_kop) * 100)
+      const { pct } = budgetStatus(spentFor(expenses, b.category_id), b)
       const label = b.category_id === null ? 'Загальний бюджет' : byId.get(b.category_id)?.name ?? 'Категорія'
       return { label, pct, over: pct >= 100, warn: pct >= b.warn_at_percent }
     })

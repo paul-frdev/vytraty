@@ -2,16 +2,18 @@ import { dayTitle, periodTitle } from '../lib/dates'
 import { withIcon } from '../lib/categoryIcons'
 import { merchantName } from '../lib/merchants'
 import { formatKop } from '../lib/money'
+import type { ExpensePart } from '../lib/splits'
 import type { Category, Expense } from '../lib/types'
 import { CategoryBadge } from './CategoryBadge'
 import { Card, Loading, Skeleton } from './ui'
 
 /**
  * Expenses grouped by day (they come sorted, newest first); a tap opens one.
+ * Parts of split receipts (`partsIn`) show their own sum and open the whole receipt.
  * With `inCategory` every row is from the same category, so the store name is the title instead.
  */
-export function ExpenseDays({ expenses, byId, onOpen, inCategory }: { expenses: Expense[]; byId: Map<string, Category>; onOpen: (e: Expense) => void; inCategory?: boolean }) {
-  const days: { date: string; total: number; items: Expense[] }[] = []
+export function ExpenseDays({ expenses, byId, onOpen, inCategory }: { expenses: ExpensePart[]; byId: Map<string, Category>; onOpen: (e: Expense) => void; inCategory?: boolean }) {
+  const days: { date: string; total: number; items: ExpensePart[] }[] = []
   for (const e of expenses) {
     const last = days[days.length - 1]
     if (last && last.date === e.spent_on) { last.items.push(e); last.total += e.amount_kop }
@@ -33,7 +35,7 @@ export function ExpenseDays({ expenses, byId, onOpen, inCategory }: { expenses: 
             <button
               key={e.id}
               type="button"
-              onClick={() => onOpen(e)}
+              onClick={() => onOpen(e.whole ?? e)}
               className="flex w-full items-center gap-3 border-b border-line px-3.5 py-3 text-left transition-colors last:border-b-0 active:bg-surface-2"
             >
               <CategoryBadge category={withIcon(c, e.icon)} />
@@ -43,6 +45,10 @@ export function ExpenseDays({ expenses, byId, onOpen, inCategory }: { expenses: 
                   ? <span className="text-[13px] text-danger">Не надіслано: {e.pendingError}</span>
                   : e.pending && <span className="text-[13px] text-amber-700">Очікує інтернету</span>}
                 {e.recurring_id && <span className="text-[13px] text-accent">Регулярний платіж</span>}
+                {e.whole && <span className="text-[13px] text-muted">Частина чека на {formatKop(e.whole.amount_kop)}</span>}
+                {!!e.splits?.length && (
+                  <span className="truncate text-[13px] text-muted">З них {e.splits.map((p) => `${byId.get(p.category_id)?.name ?? 'Без категорії'} ${formatKop(p.amount_kop)}`).join(', ')}</span>
+                )}
                 {details && <span className="truncate text-[13px] text-muted">{details}</span>}
               </span>
               <span className="text-[15px] font-semibold whitespace-nowrap">{formatKop(e.amount_kop)}</span>
