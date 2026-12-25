@@ -8,6 +8,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Витрати</title>
     <script>
+      // The chosen theme before the first paint, so the page does not flash in the other colours. Same rules as src/lib/theme.ts.
+      (function () {
+        var saved = null
+        try { saved = localStorage.getItem('vytraty-theme') } catch (e) { /* storage blocked: follow the device */ }
+        var dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      })()
+    </script>
+    <script>
       // A page saved on the device can ask for files that a new deploy has already removed, which leaves a white screen.
       // Then open the page once more straight from the server (?fresh skips the service worker, see vite.config.ts).
       // Nothing saved on the device is touched. If that does not help either, say so instead of staying blank.

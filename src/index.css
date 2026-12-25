@@ -1,9 +1,12 @@
 @import 'tailwindcss';
 
-/* Design tokens. Light by default, dark follows the system setting.
+/* dark: classes follow the chosen theme (src/lib/theme.ts), not only the device setting. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Design tokens. Light by default, dark when <html> has data-theme="dark".
    Tailwind classes use them as bg-surface, text-muted, border-line, etc. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f8fafc;
   --surface: #ffffff;
   --surface-2: #f1f5f9;
@@ -19,21 +22,20 @@
   --tabbar-h: 76px;
   --sidebar-w: 240px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b1120;
-    --surface: #111827;
-    --surface-2: #1f2937;
-    --skeleton: #334155;
-    --line: #1f2937;
-    --line-strong: #374151;
-    --ink: #f1f5f9;
-    --muted: #94a3b8;
-    --accent: #14b8a6;
-    --accent-hover: #2dd4bf;
-    --accent-soft: #042f2e;
-    --danger: #f87171;
-  }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-2: #1f2937;
+  --skeleton: #334155;
+  --line: #1f2937;
+  --line-strong: #374151;
+  --ink: #f1f5f9;
+  --muted: #94a3b8;
+  --accent: #14b8a6;
+  --accent-hover: #2dd4bf;
+  --accent-soft: #042f2e;
+  --danger: #f87171;
 }
 
 @theme inline {
