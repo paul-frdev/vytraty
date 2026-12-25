@@ -27,7 +27,17 @@ export function SplitSheet({ categories, part, available, mainName, onSave, onRe
   const change = (a: string) => { typed.current = a; setAmount(a) }
 
   return (
-    <Sheet closing={closing} onClose={close} label="Частина чека">
+    <Sheet
+      closing={closing}
+      onClose={close}
+      label="Частина чека"
+      footer={<>
+        <Keypad value={() => typed.current} onChange={change} />
+        <Button variant="big" disabled={closing || !categoryId || kop <= 0 || left <= 0} onClick={() => dismiss(() => onSave({ category_id: categoryId!, amount_kop: kop }))}>
+          {part ? 'Готово' : 'Відділити'}
+        </Button>
+      </>}
+    >
       <SheetHead
         title="Частина чека"
         onCancel={close}
@@ -40,10 +50,6 @@ export function SplitSheet({ categories, part, available, mainName, onSave, onRe
         {left > 0 ? `${mainName}: лишиться ${formatKop(left)}` : available > 1 ? `Частина має бути меншою за ${formatKop(available)}` : 'Сума чека замала, спершу збільште її'}
       </p>
       <CategoryGrid categories={categories} value={categoryId} onChange={setCategoryId} />
-      <Keypad value={() => typed.current} onChange={change} />
-      <Button variant="big" disabled={closing || !categoryId || kop <= 0 || left <= 0} onClick={() => dismiss(() => onSave({ category_id: categoryId!, amount_kop: kop }))}>
-        {part ? 'Готово' : 'Відділити'}
-      </Button>
     </Sheet>
   )
 }

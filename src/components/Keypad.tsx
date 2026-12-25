@@ -40,7 +40,7 @@ export function Keypad({ value, onChange }: { value: () => string; onChange: (am
           type="button"
           onClick={() => press(k)}
           aria-label={k === 'del' ? 'Стерти' : k}
-          className="press flex h-[52px] items-center justify-center rounded-xl bg-surface-2 text-[22px] font-medium active:bg-line-strong"
+          className="press flex h-[52px] [@media(max-height:930px)]:h-11 items-center justify-center rounded-xl bg-surface-2 text-[22px] font-medium active:bg-line-strong"
         >
           {k === 'del' ? <Icon name="backspace" /> : k}
         </button>

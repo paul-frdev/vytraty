@@ -111,6 +111,9 @@ function Shell({ session }: { session: Session }) {
   const openCategory = (id: string) => { summaryScroll.current = window.scrollY; setSummaryCategory(id) }
   useLayoutEffect(() => { window.scrollTo(0, summaryCategory ? 0 : summaryScroll.current) }, [summaryCategory])
 
+  // Every tab opens at its top, not where the previous one was scrolled to.
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [tab])
+
   // «Розібрати «Інше»» opens over the main screen or over the category, and goes back to it.
   const [showUnsorted, setShowUnsorted] = useState(false)
   useLayoutEffect(() => { window.scrollTo(0, 0) }, [showUnsorted])
