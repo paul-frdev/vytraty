@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Icon } from '../components/Icon'
 import { Button, Card, ErrorText, FieldError, Input, PageBody, PageHeader, PageTitle, SectionTitle, Skeleton } from '../components/ui'
+import { PasswordInput, PasswordRules } from '../components/PasswordInput'
 import { cn, rowClass } from '../components/styles'
+import { passwordError } from '../lib/authErrors'
 import { nameSchema, passwordSchema, type NameForm, type PasswordForm } from '../lib/schemas'
 import { supabase } from '../lib/supabase'
 import { DELETE_WORD, deleteAccount, deleteConfirmed, signOut } from '../lib/account'
@@ -33,10 +35,9 @@ function translate(message: string): string {
   const m = message.toLowerCase()
   if (m.includes('manual linking is disabled')) return 'Підключення ще не дозволено: увімкніть «Allow manual linking» у Supabase → Authentication → Sign In / Providers.'
   if (m.includes('identity is already linked')) return 'Цей Google-акаунт уже прив\'язаний до іншого користувача.'
-  if (m.includes('password should be at least')) return 'Пароль має містити щонайменше 6 символів.'
   if (m.includes('same password') || m.includes('should be different')) return 'Новий пароль має відрізнятися від старого.'
   if (m.includes('reauthentication')) return 'З міркувань безпеки увійдіть знову, а потім змініть пароль.'
-  return message
+  return passwordError(message) ?? message
 }
 
 const dateFmt = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -50,6 +51,7 @@ export function Account({ session, onBack }: { session: Session; onBack: () => v
 
   const nameForm = useForm<NameForm>({ resolver: zodResolver(nameSchema), mode: 'onChange', defaultValues: { name: displayName(session.user) } })
   const passForm = useForm<PasswordForm>({ resolver: zodResolver(passwordSchema), mode: 'onTouched', defaultValues: { password: '' } })
+  const passValue = useWatch({ control: passForm.control, name: 'password' })
   const nameValue = useWatch({ control: nameForm.control, name: 'name' })
 
   useEffect(() => {
@@ -145,8 +147,9 @@ export function Account({ session, onBack }: { session: Session; onBack: () => v
           <p className="m-0 text-[13px] text-muted">Задайте або змініть пароль, щоб входити за email і паролем без листів на пошту.</p>
           <div className={formRow}>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <Input type="password" autoComplete="new-password" placeholder="Новий пароль" aria-label="Новий пароль" aria-invalid={passForm.formState.errors.password ? true : undefined} {...passForm.register('password')} />
+              <PasswordInput autoComplete="new-password" placeholder="Новий пароль" aria-label="Новий пароль" aria-describedby="password-rules" aria-invalid={passForm.formState.errors.password ? true : undefined} {...passForm.register('password')} />
               <FieldError message={passForm.formState.errors.password?.message} />
+              <PasswordRules id="password-rules" value={passValue} />
             </div>
             <Button type="submit" disabled={busy}>Зберегти</Button>
           </div>
