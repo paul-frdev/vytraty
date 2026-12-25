@@ -1,3 +1,4 @@
+import { portions } from './splits'
 import type { Budget, Expense } from './types'
 
 /** Key used for expenses without a category in per-category totals. */
@@ -8,10 +9,10 @@ export function totalKop(expenses: Pick<Expense, 'amount_kop'>[]): number {
   return expenses.reduce((s, e) => s + e.amount_kop, 0)
 }
 
-/** Total per category id (expenses without a category go under NO_CATEGORY). */
-export function byCategory(expenses: Pick<Expense, 'amount_kop' | 'category_id'>[]): Map<string, number> {
+/** Total per category id (expenses without a category go under NO_CATEGORY); a split receipt counts in each of its categories. */
+export function byCategory(expenses: Pick<Expense, 'amount_kop' | 'category_id' | 'splits'>[]): Map<string, number> {
   const m = new Map<string, number>()
-  for (const e of expenses) m.set(e.category_id ?? NO_CATEGORY, (m.get(e.category_id ?? NO_CATEGORY) ?? 0) + e.amount_kop)
+  for (const e of expenses) for (const [id, kop] of portions(e)) m.set(id ?? NO_CATEGORY, (m.get(id ?? NO_CATEGORY) ?? 0) + kop)
   return m
 }
 
@@ -27,8 +28,9 @@ export function compareMonths(total: number, prevTotal: number): { diff: number;
 }
 
 /** Spent in one category, or in all of them when `categoryId` is null (the overall limit). */
-export function spentFor(expenses: Pick<Expense, 'amount_kop' | 'category_id'>[], categoryId: string | null): number {
-  return totalKop(expenses.filter((e) => categoryId === null || e.category_id === categoryId))
+export function spentFor(expenses: Pick<Expense, 'amount_kop' | 'category_id' | 'splits'>[], categoryId: string | null): number {
+  if (categoryId === null) return totalKop(expenses)
+  return expenses.reduce((s, e) => s + (portions(e).get(categoryId) ?? 0), 0)
 }
 
 /**
@@ -50,7 +52,7 @@ export function budgetStatus(spent: number, budget: Pick<Budget, 'monthly_limit_
 }
 
 /** Budgets at or past their warning threshold, fullest first. */
-export function budgetWarnings<B extends Budget>(budgets: B[], expenses: Pick<Expense, 'amount_kop' | 'category_id'>[]): { b: B; pct: number }[] {
+export function budgetWarnings<B extends Budget>(budgets: B[], expenses: Pick<Expense, 'amount_kop' | 'category_id' | 'splits'>[]): { b: B; pct: number }[] {
   return budgets
     .map((b) => ({ b, pct: budgetStatus(spentFor(expenses, b.category_id), b).pct }))
     .filter(({ b, pct }) => pct >= b.warn_at_percent)

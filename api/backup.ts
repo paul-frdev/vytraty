@@ -72,7 +72,7 @@ async function backupFile(userId: string, access: Access): Promise<string> {
     categories: categories.map(pick(['id', 'name', 'icon', 'color', 'sort_order', 'archived'])),
     expenses: expenses
       .sort((a, b) => String(a.spent_on).localeCompare(String(b.spent_on)) || String(a.created_at).localeCompare(String(b.created_at)))
-      .map((e) => ({ ...expense(e), ...(e.icon ? { icon: e.icon } : {}) })),
+      .map((e) => ({ ...expense(e), ...(e.icon ? { icon: e.icon } : {}), ...(Array.isArray(e.splits) && e.splits.length ? { splits: e.splits } : {}) })),
     budgets: budgets.map(pick(['id', 'category_id', 'monthly_limit_kop', 'warn_at_percent'])),
     recurring: recurring.map(pick(['id', 'title', 'amount_kop', 'category_id', 'frequency', 'start_date', 'occurrences', 'next_due', 'remind_days_before', 'active'])),
   }, null, 2)

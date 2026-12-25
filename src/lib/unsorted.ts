@@ -1,4 +1,5 @@
 import { merchantKey, merchantName } from './merchants'
+import { mainPart } from './splits'
 import type { Category, Expense } from './types'
 
 /** The category Apple Pay purchases get when nothing better is known (same rule as ingest_expense in SQL). */
@@ -29,9 +30,9 @@ export function unsortedShops(expenses: Expense[], otherId: string | undefined):
     const shop = shops.get(key)
     if (shop) {
       shop.expenses.push(e)
-      shop.total += e.amount_kop
+      shop.total += mainPart(e)
       if (e.spent_on > shop.last) shop.last = e.spent_on
-    } else shops.set(key, { key, name: merchantName(e.comment)!, total: e.amount_kop, last: e.spent_on, expenses: [e] })
+    } else shops.set(key, { key, name: merchantName(e.comment)!, total: mainPart(e), last: e.spent_on, expenses: [e] })
   }
   return [...shops.values()]
     .filter((s) => s.expenses.some(isAuto))

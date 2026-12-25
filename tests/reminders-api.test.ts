@@ -47,7 +47,7 @@ describe('нагадування: щоденний запуск GET /api/reminde
 })
 
 describe('підсумки місяця й тижня', () => {
-  type Row = { id: string; user_id: string; amount_kop: number; category_id: string | null; spent_on: string; recurring_id?: string }
+  type Row = { id: string; user_id: string; amount_kop: number; category_id: string | null; spent_on: string; recurring_id?: string; splits?: { category_id: string; amount_kop: number }[] | null }
   let expenses: Row[]
   let today: string
   let reminders: unknown[]
@@ -109,6 +109,13 @@ describe('підсумки місяця й тижня', () => {
     expect(plain(n.title)).toBe('Грудень: 25 400 ₴')
     expect(plain(n.body)).toBe('Найбільше: Їжа, 13 200 ₴')
     expect(n.url).toBe('/?view=summary&month=2026-12')
+  })
+
+  it('поділений чек рахується в кожній своїй категорії', async () => {
+    expenses = [{ ...row(1, 900_000, 'rent', '2026-12-05'), splits: [{ category_id: 'food', amount_kop: 500_000 }] }]
+    await cron('Bearer cron')
+    expect(plain(sent()[0].title)).toBe('Грудень: 9 000 ₴')
+    expect(plain(sent()[0].body)).toBe('Найбільше: Їжа, 5 000 ₴')
   })
 
   it('понад 1000 витрат рахує всі', async () => {

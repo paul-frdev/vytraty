@@ -74,6 +74,7 @@ function editable(row: QueuedRow): ExpenseInput {
   const out: ExpenseInput = { amount_kop: row.amount_kop, category_id: row.category_id, spent_on: row.spent_on, period_end: row.period_end ?? null, comment: row.comment }
   // Sent only when set (or cleared), so saving works before migration 0009 adds the column.
   if (row.icon !== undefined) out.icon = row.icon
+  if (row.splits !== undefined) out.splits = row.splits // likewise, migration 0011
   return out
 }
 

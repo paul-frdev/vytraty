@@ -1,8 +1,9 @@
+import { portions } from './splits'
 import type { Category, Expense } from './types'
 
 // Search in the expenses list.
 // The query is split into words, and every word must be found somewhere in the expense
-// (comment, category name or amount), in any order: «група гречана» finds «Гречана група».
+// (comment, category name or amount, those of a split receipt's parts too), in any order: «група гречана» finds «Гречана група».
 // Case, apostrophes, «ё/е» and Latin vs Cyrillic spelling do not matter, so «гречана»
 // also finds a terminal name like «HRECHANA» or «Grechana» that Apple Pay sends in Latin.
 
@@ -62,9 +63,9 @@ export function expenseMatcher(query: string, categories: Category[]): ((e: Expe
   const catName = new Map(categories.map((c) => [c.id, c.name]))
 
   return (e) => {
-    const text = normalize(`${e.comment ?? ''} ${catName.get(e.category_id ?? '') ?? ''}`)
+    const text = normalize(`${e.comment ?? ''} ${[...portions(e).keys()].map((id) => catName.get(id ?? '') ?? '').join(' ')}`)
     const textKey = soundKey(text)
-    const amounts = amountText(e.amount_kop).split(' ')
+    const amounts = [e.amount_kop, ...portions(e).values()].flatMap((kop) => amountText(kop).split(' '))
     return (
       numbers.every((n) => amounts.some((a) => a.startsWith(n)) || text.includes(n)) &&
       // The sound key is only used for words long enough not to match by chance.

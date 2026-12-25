@@ -1,18 +1,21 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { addExpense, deleteExpense, updateExpense } from '../lib/offline'
 import { monthEnd, monthStart, today } from '../lib/dates'
-import { kopToInput, parseAmount } from '../lib/money'
+import { formatKop, kopToInput, parseAmount } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
 import { expenseSchema, type ExpenseForm } from '../lib/schemas'
-import type { Category, Expense, ExpenseInput } from '../lib/types'
+import { mainPart, MAX_SPLITS } from '../lib/splits'
+import type { Category, Expense, ExpenseInput, Split } from '../lib/types'
 import { CategoryBadge } from './CategoryBadge'
 import { withIcon } from '../lib/categoryIcons'
+import { CategoryGrid } from './CategoryGrid'
 import { ExpenseIconSheet } from './ExpenseIconSheet'
 import { Icon } from './Icon'
-import { Button, Chip, ErrorText, FieldError, Input, Sheet, SheetHead, Skeleton } from './ui'
-import { cn } from './styles'
+import { Keypad } from './Keypad'
+import { SplitSheet } from './SplitSheet'
+import { Button, Chip, ErrorText, FieldError, Input, Sheet, SheetHead } from './ui'
 
 interface Props {
   categories: Category[]
@@ -23,27 +26,17 @@ interface Props {
   onDeleted: (expense: Expense) => void // the page offers «Повернути»
 }
 
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'del']
-
-/** Applies one keypad press to the amount text. */
-function nextAmount(a: string, k: string) {
-  if (k === 'del') return a.slice(0, -1)
-  if (k === ',') return a.includes(',') ? a : (a || '0') + ','
-  const [, frac] = a.split(',')
-  if (frac !== undefined && frac.length >= 2) return a
-  if (a.replace(',', '').length >= 9) return a
-  return a === '0' ? k : a + k
-}
-
 const dateBox = 'flex h-11 items-center gap-1.5 rounded-xl border border-line-strong px-2.5 text-muted has-aria-invalid:border-danger'
 const dateInput = 'border-0 bg-transparent text-sm text-ink outline-none'
 
 export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onSaved, onDeleted }: Props) {
-  const active = categories.filter((c) => !c.archived || c.id === expense?.category_id)
+  const active = categories.filter((c) => !c.archived || c.id === expense?.category_id || expense?.splits?.some((p) => p.category_id === c.id))
   const { closing, dismiss } = useSheetDismiss()
   const close = () => dismiss(onClose)
   const [icon, setIcon] = useState<string | null>(expense?.icon ?? null)
   const [pickingIcon, setPickingIcon] = useState(false)
+  const [splits, setSplits] = useState<Split[]>(expense?.splits ?? [])
+  const [splitting, setSplitting] = useState<{ part?: Split } | null>(null)
 
   const { control, register, handleSubmit, setValue, getValues, setError, formState: { errors, isValid, isSubmitting } } = useForm<ExpenseForm>({
     resolver: zodResolver(expenseSchema),
@@ -60,22 +53,15 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   // Categories may still be loading when the sheet opens: fall back to the first one once they arrive.
   const categoryId = pickedCategory ?? active[0]?.id ?? null
   const hasPeriod = periodEnd !== null
+  const nameOf = (id: string | null) => active.find((c) => c.id === id)?.name ?? 'Без категорії'
+
+  const total = parseAmount(amount)
+  // A part in the receipt's own category is no longer a part; it is kept aside in case the category was tapped by mistake.
+  const parts = splits.filter((p) => p.category_id !== categoryId)
+  const left = mainPart({ amount_kop: total, splits: parts })
+  const splitsFit = parts.length === 0 || left > 0
 
   const set = (name: keyof ExpenseForm, value: string | null) => setValue(name, value as never, { shouldValidate: true, shouldDirty: true })
-
-  // Physical keyboard support on desktop, only while the sheet is open.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.target instanceof HTMLInputElement) return
-      if (document.querySelectorAll('dialog[open]').length > 1) return // another popup is on top
-      const press = (k: string) => setValue('amount', nextAmount(getValues('amount'), k), { shouldValidate: true, shouldDirty: true })
-      if (/^[0-9]$/.test(e.key)) press(e.key)
-      else if (e.key === ',' || e.key === '.') press(',')
-      else if (e.key === 'Backspace') press('del')
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [setValue, getValues])
 
   // Turning the period on proposes the whole month of the chosen date (e.g. rent), editable after.
   function togglePeriod() {
@@ -85,9 +71,12 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   }
 
   async function save(v: ExpenseForm) {
+    if (!splitsFit) return
     const input = { amount_kop: parseAmount(v.amount), category_id: v.categoryId ?? active[0]?.id ?? null, spent_on: v.date, period_end: v.periodEnd, comment: v.comment.trim() || null,
       // Only sent when chosen or cleared, so saving works before migration 0009.
-      ...(icon !== null || expense?.icon ? { icon } : {}) }
+      ...(icon !== null || expense?.icon ? { icon } : {}),
+      // Likewise, migration 0011.
+      ...(parts.length || expense?.splits?.length ? { splits: parts.length ? parts : null } : {}) }
     try {
       if (expense) await updateExpense(expense, input)
       else await addExpense(input)
@@ -120,28 +109,7 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
       </div>
       <FieldError message={amount ? errors.amount?.message : undefined} className="-mt-3 text-center" />
 
-      <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Категорія">
-        {active.length === 0 && Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-[68px] rounded-[14px]" />)}
-        {active.map((c) => {
-          const on = c.id === categoryId
-          return (
-            <button
-              key={c.id}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => set('categoryId', c.id)}
-              className={cn(
-                'press flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-[14px] px-0.5 py-1.5 text-xs font-medium [overflow-wrap:anywhere]',
-                on ? 'border-2 border-accent bg-accent-soft' : 'border border-line bg-surface',
-              )}
-            >
-              <CategoryBadge category={c} size={32} />
-              <span>{c.name}</span>
-            </button>
-          )
-        })}
-      </div>
+      <CategoryGrid categories={active} value={categoryId} onChange={(id) => set('categoryId', id)} />
 
       <div className="flex flex-wrap gap-2">
         <label className={dateBox}>
@@ -168,9 +136,35 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
             />
           </label>
         )}
-        <Chip on={hasPeriod} onClick={togglePeriod} className="h-11 rounded-xl" title="Витрата за період, наприклад оренда за місяць">Період</Chip>
+        <Chip on={hasPeriod} onClick={togglePeriod} className="h-11 rounded-xl px-2.5" title="Витрата за період, наприклад оренда за місяць">Період</Chip>
+        {parts.length === 0 && (
+          <Chip disabled={total <= 1} onClick={() => setSplitting({})} className="h-11 rounded-xl px-2.5 disabled:opacity-50" title="Віднести частину чека до іншої категорії">Поділити</Chip>
+        )}
       </div>
       <FieldError message={errors.date?.message ?? errors.periodEnd?.message} className="-mt-2" />
+
+      {parts.length > 0 && (
+        <section aria-label="Поділ чека" className="flex-none overflow-hidden rounded-xl border border-line-strong text-[15px]">
+          <div className="flex min-h-11 items-center gap-2.5 px-3">
+            <CategoryBadge category={active.find((c) => c.id === categoryId)} size={24} />
+            <span className="min-w-0 flex-1 truncate">{nameOf(categoryId)}</span>
+            <span className={left > 0 ? 'font-semibold whitespace-nowrap' : 'whitespace-nowrap text-danger'}>{left > 0 ? formatKop(left) : 'нічого не лишилося'}</span>
+            <span className="w-4" />
+          </div>
+          {parts.map((p) => (
+            <button key={p.category_id} type="button" onClick={() => setSplitting({ part: p })} aria-label={`Змінити частину: ${nameOf(p.category_id)}, ${formatKop(p.amount_kop)}`} className="flex min-h-11 w-full items-center gap-2.5 border-t border-line px-3 text-left transition-colors active:bg-surface-2">
+              <CategoryBadge category={active.find((c) => c.id === p.category_id)} size={24} />
+              <span className="min-w-0 flex-1 truncate">{nameOf(p.category_id)}</span>
+              <span className="font-semibold whitespace-nowrap">{formatKop(p.amount_kop)}</span>
+              <span className="text-muted"><Icon name="right" size={16} /></span>
+            </button>
+          ))}
+          {left > 1 && parts.length < MAX_SPLITS && parts.length + 1 < active.length && (
+            <button type="button" onClick={() => setSplitting({})} className="min-h-11 w-full border-t border-line text-sm font-medium text-accent">+ Відділити ще</button>
+          )}
+        </section>
+      )}
+      {!splitsFit && total > 0 && <FieldError message={`Частини разом мають бути меншими за суму чека (${formatKop(total)}).`} className="-mt-2" />}
 
       <div className="flex flex-col gap-1">
         <div className="flex gap-2">
@@ -182,27 +176,29 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
         <FieldError message={errors.comment?.message} />
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        {KEYS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setValue('amount', nextAmount(getValues('amount'), k), { shouldValidate: true, shouldDirty: true })}
-            aria-label={k === 'del' ? 'Стерти' : k}
-            className="press flex h-[52px] items-center justify-center rounded-xl bg-surface-2 text-[22px] font-medium active:bg-line-strong"
-          >
-            {k === 'del' ? <Icon name="backspace" /> : k}
-          </button>
-        ))}
-      </div>
+      <Keypad value={() => getValues('amount')} onChange={(a) => set('amount', a)} />
 
       {expense?.pendingError && !errors.root && <ErrorText>Сервер не прийняв цю зміну: {expense.pendingError}. Виправте й збережіть ще раз або видаліть.</ErrorText>}
       <ErrorText>{errors.root?.message}</ErrorText>
-      <Button type="submit" variant="big" disabled={!isValid || isSubmitting}>
+      <Button type="submit" variant="big" disabled={!isValid || !splitsFit || isSubmitting}>
         {isSubmitting ? 'Зберігаю…' : 'Зберегти'}
       </Button>
       {pickingIcon && (
         <ExpenseIconSheet category={active.find((c) => c.id === categoryId)} value={icon} onPick={setIcon} onClose={() => setPickingIcon(false)} />
+      )}
+      {splitting && (
+        <SplitSheet
+          categories={active.filter((c) => c.id !== categoryId && (c.id === splitting.part?.category_id || !parts.some((p) => p.category_id === c.id)))}
+          part={splitting.part}
+          available={left + (splitting.part?.amount_kop ?? 0)}
+          mainName={nameOf(categoryId)}
+          onSave={(next) => {
+            setSplits(splitting.part ? parts.map((p) => (p === splitting.part ? next : p)) : [...parts, next])
+            setSplitting(null)
+          }}
+          onRemove={() => { setSplits(parts.filter((p) => p !== splitting.part)); setSplitting(null) }}
+          onClose={() => setSplitting(null)}
+        />
       )}
     </Sheet>
   )
