@@ -24,12 +24,20 @@ export function parseCsv(text: string): string[][] {
   }
   row.push(field)
   if (row.some((f) => f.trim() !== '')) rows.push(row)
-  return rows
+  return rows.map((r) => r.map(unprotect))
 }
+
+/**
+ * Excel and Google Sheets run a cell that starts with = + - @ as a formula. An apostrophe in front keeps it text;
+ * parseCsv takes it off again. A text that already looks like that gets one more, so nothing is lost.
+ */
+const FORMULA = /^'*[=+\-@\t\r]/
+const protect = (s: string) => (FORMULA.test(s) ? `'${s}` : s)
+const unprotect = (s: string) => (s.startsWith("'") && FORMULA.test(s) ? s.slice(1) : s)
 
 export function toCsv(rows: (string | number)[][], sep = ';'): string {
   const esc = (v: string | number) => {
-    const s = String(v)
+    const s = typeof v === 'number' ? String(v) : protect(v)
     return /["\n\r;,]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   return '﻿' + rows.map((r) => r.map(esc).join(sep)).join('\r\n') + '\r\n'

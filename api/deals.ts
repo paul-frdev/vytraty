@@ -35,6 +35,7 @@ const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const PER_STORE = 3 // скільки пропозицій кожного магазину зберігати
 const SEARCH_SIZE = 20 // скільки результатів пошуку брати з магазину
 const TIMEOUT_MS = 8000
+const DB_TIMEOUT_MS = 20_000
 
 const supabaseUrl = () => (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
 const anonKey = () => process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? ''
@@ -148,40 +149,49 @@ export async function findOffers(query: string): Promise<Offer[]> {
   return pickOffers(all, query)
 }
 
-/** Однакові запити різних людей шукаються один раз; не більше 4 запитів одночасно. */
-async function offersFor(queries: string[]): Promise<Map<string, Offer[]>> {
-  const unique = [...new Set(queries.map((q) => q.trim().toLowerCase()))]
-  const out = new Map<string, Offer[]>()
-  for (let i = 0; i < unique.length; i += 4) {
-    const batch = unique.slice(i, i + 4)
-    const found = await Promise.all(batch.map(findOffers))
-    batch.forEach((q, j) => out.set(q, found[j]))
-  }
-  return out
-}
-
 /* ---------- Збереження ---------- */
 
 async function rest<T>(path: string, key: string, token: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${supabaseUrl()}${path}`, {
     ...init,
     headers: { apikey: key, authorization: `Bearer ${token}`, 'content-type': 'application/json', ...init.headers },
+    signal: AbortSignal.timeout(DB_TIMEOUT_MS),
   })
   const text = await res.text()
   if (!res.ok) throw new Error(`Supabase ${res.status}: ${text.slice(0, 300)}`)
   return (text ? JSON.parse(text) : null) as T
 }
 
+/** Усі товари, доступні за цим ключем; найдавніше перевірені спершу. Supabase віддає до 1000 рядків за раз. */
+async function watchRows(key: string, token: string): Promise<WatchRow[]> {
+  const rows: WatchRow[] = []
+  for (;;) {
+    const page = await rest<WatchRow[]>(`/rest/v1/watch_items?select=id,query&order=checked_at.asc.nullsfirst,id&limit=1000&offset=${rows.length}`, key, token)
+    rows.push(...page)
+    if (page.length < 1000) return rows
+  }
+}
+
+/**
+ * Однакові запити різних людей шукаються один раз; не більше 4 запитів одночасно.
+ * Кожна четвірка зберігається одразу, а помилка одного товару не зупиняє решту.
+ */
 async function refresh(rows: WatchRow[], key: string, token: string): Promise<number> {
-  const found = await offersFor(rows.map((r) => r.query))
-  const checked_at = new Date().toISOString()
-  await Promise.all(rows.map((r) =>
-    rest(`/rest/v1/watch_items?id=eq.${r.id}`, key, token, {
-      method: 'PATCH',
-      headers: { prefer: 'return=minimal' },
-      body: JSON.stringify({ offers: found.get(r.query.trim().toLowerCase()) ?? [], checked_at }),
-    }),
-  ))
+  const byQuery = new Map<string, WatchRow[]>()
+  for (const r of rows) {
+    const q = r.query.trim().toLowerCase()
+    byQuery.set(q, [...(byQuery.get(q) ?? []), r])
+  }
+  const queries = [...byQuery]
+  const errors: unknown[] = []
+  for (let i = 0; i < queries.length; i += 4) {
+    const saved = await Promise.allSettled(queries.slice(i, i + 4).map(async ([query, same]) => {
+      const body = JSON.stringify({ offers: await findOffers(query), checked_at: new Date().toISOString() })
+      await Promise.all(same.map((r) => rest(`/rest/v1/watch_items?id=eq.${r.id}`, key, token, { method: 'PATCH', headers: { prefer: 'return=minimal' }, body })))
+    }))
+    for (const s of saved) if (s.status === 'rejected') errors.push(s.reason)
+  }
+  if (errors.length) throw errors[0]
   return rows.length
 }
 
@@ -192,7 +202,7 @@ export async function GET(request: Request): Promise<Response> {
   if (request.headers.get('authorization') !== `Bearer ${secret}`) return json(401, { error: 'unauthorized' })
   if (!supabaseUrl() || !serviceKey()) return json(500, { error: 'Сервер не налаштовано: немає VITE_SUPABASE_URL або SUPABASE_SERVICE_ROLE_KEY.' })
   try {
-    const rows = await rest<WatchRow[]>('/rest/v1/watch_items?select=id,query', serviceKey(), serviceKey())
+    const rows = await watchRows(serviceKey(), serviceKey())
     return json(200, { checked: await refresh(rows, serviceKey(), serviceKey()) })
   } catch (e) {
     return json(502, { error: (e as Error).message })
@@ -207,7 +217,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!supabaseUrl() || !key) return json(500, { error: 'Сервер не налаштовано: немає VITE_SUPABASE_URL або VITE_SUPABASE_ANON_KEY.' })
   try {
     // RLS віддає й оновлює лише рядки власника токена; невірний токен → 401 від Supabase.
-    const rows = await rest<WatchRow[]>('/rest/v1/watch_items?select=id,query', key, token)
+    const rows = await watchRows(key, token)
     return json(200, { checked: await refresh(rows, key, token) })
   } catch (e) {
     const msg = (e as Error).message

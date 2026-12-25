@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   signOutError: null as null | { message: string },
   confirm: true,
   flush: () => {},
+  saved: () => {},
   onAuth: [] as ((event: string) => void)[],
 }))
 vi.mock('../src/lib/supabase', () => ({
@@ -24,6 +25,7 @@ vi.mock('../src/lib/api', () => ({ deleteAllPushSubscriptions: async () => { m.c
 vi.mock('../src/lib/confirm', () => ({ confirmDialog: async () => { m.calls.push('confirm'); return m.confirm } }))
 vi.mock('../src/lib/offline', () => ({
   getPending: () => JSON.parse(localStorage.getItem('vytraty.pending-expenses') ?? '[]') as unknown[],
+  savesSettled: async () => { m.saved() },
   flushPending: async () => { m.calls.push('flush'); m.flush(); return 0 },
 }))
 
@@ -37,6 +39,7 @@ beforeEach(() => {
   m.signOutError = null
   m.confirm = true
   m.flush = () => {}
+  m.saved = () => {}
   cachesDelete.mockClear()
   vi.stubGlobal('caches', { delete: cachesDelete })
   vi.stubGlobal('localStorage', memoryStorage())
@@ -89,6 +92,14 @@ describe('вихід з акаунта', () => {
     m.confirm = true
     await signOut('local')
     expect(localStorage.getItem(queue)).toBeNull()
+  })
+
+  it('чекає на витрату, яка саме зберігається: якщо вона потрапила в чергу, питає', async () => {
+    localStorage.removeItem(queue)
+    m.saved = () => localStorage.setItem(queue, '[{"op":"add"}]')
+    m.confirm = false
+    await signOut('local')
+    expect(m.calls).toEqual(['flush', 'confirm'])
   })
 
   it('на всіх пристроях: вимикає всі сповіщення; без зв’язку показує помилку й лишає дані', async () => {
