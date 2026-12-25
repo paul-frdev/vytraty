@@ -82,7 +82,8 @@
 }
 
 @layer base {
-  html { font-family: var(--font-sans); background: var(--bg); color: var(--ink); }
+  /* No rubber band: pulling the page down on iPhone dragged the pinned header away from the top. */
+  html { font-family: var(--font-sans); background: var(--bg); color: var(--ink); overscroll-behavior-y: none; }
   button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
   button:disabled { opacity: 0.45; cursor: default; }
   /* The page behind an open popup does not scroll. */

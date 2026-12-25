@@ -100,7 +100,14 @@ export function Modal({ closing, onClose, label, children, className }: {
   useEffect(() => {
     const dlg = ref.current
     if (!dlg) return
-    if (typeof dlg.showModal === 'function') { if (!dlg.open) dlg.showModal() } else dlg.setAttribute('open', '')
+    if (typeof dlg.showModal === 'function') {
+      // Opening focuses the first button, still below the screen while the panel slides in. The browser then scrolls
+      // to it, and the panel shows up at the top and jumps down. With the panel inert the dialog itself takes the focus.
+      const panel = dlg.firstElementChild
+      panel?.setAttribute('inert', '')
+      if (!dlg.open) dlg.showModal()
+      panel?.removeAttribute('inert')
+    } else dlg.setAttribute('open', '')
     // Escape: let the parent play the closing animation instead of vanishing at once.
     const cancel = (e: Event) => { e.preventDefault(); onCloseRef.current() }
     dlg.addEventListener('cancel', cancel)
@@ -112,7 +119,7 @@ export function Modal({ closing, onClose, label, children, className }: {
       ref={ref}
       aria-label={label}
       className={cn(
-        'fixed inset-0 m-0 h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-slate-900/55 p-0 text-ink open:flex backdrop:bg-transparent',
+        'fixed inset-0 m-0 h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-slate-900/55 p-0 text-ink outline-none open:flex backdrop:bg-transparent',
         closing ? 'animate-fade-out' : 'animate-fade-in',
         className,
       )}
@@ -123,23 +130,33 @@ export function Modal({ closing, onClose, label, children, className }: {
   )
 }
 
-/** Bottom sheet on phones, centred dialog on desktop, with enter/exit animation. */
-export function Sheet({ closing, onClose, label, children, as = 'div', onSubmit }: {
+/**
+ * Bottom sheet on phones, centred dialog on desktop, with enter/exit animation.
+ * `footer` stays in view at the bottom while the rest scrolls (on very low screens everything scrolls together).
+ */
+export function Sheet({ closing, onClose, label, children, footer, as = 'div', onSubmit }: {
   closing: boolean
   onClose: () => void
   label: string
   children: ReactNode
+  footer?: ReactNode
   as?: 'div' | 'form'
   onSubmit?: React.FormEventHandler<HTMLFormElement>
 }) {
   const panel = cn(
-    'flex max-h-dvh w-full max-w-[480px] flex-col gap-3.5 overflow-y-auto rounded-t-3xl bg-surface px-5 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))] lg:rounded-3xl',
+    'flex max-h-dvh w-full max-w-[480px] flex-col gap-3.5 overflow-y-auto overscroll-contain rounded-t-3xl bg-surface px-5 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))] lg:rounded-3xl',
+    footer != null && 'gap-2.5 [@media(min-height:561px)]:overflow-hidden',
     closing ? 'animate-sheet-out lg:animate-fade-out' : 'animate-sheet-in lg:animate-pop-in',
   )
   const inner = (
     <>
-      <div className="h-1 w-10 self-center rounded-sm bg-line-strong" />
-      {children}
+      <div className="h-1 w-10 flex-none self-center rounded-sm bg-line-strong" />
+      {footer ? (
+        <>
+          <div className="-mx-5 flex flex-col gap-2.5 px-5 [@media(min-height:561px)]:min-h-0 [@media(min-height:561px)]:overflow-y-auto [@media(min-height:561px)]:overscroll-contain">{children}</div>
+          <div className="flex flex-none flex-col gap-2.5">{footer}</div>
+        </>
+      ) : children}
     </>
   )
   return (

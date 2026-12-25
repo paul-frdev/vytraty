@@ -97,7 +97,22 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
   }
 
   return (
-    <Sheet as="form" closing={closing} onClose={close} label={expense ? 'Редагувати витрату' : 'Нова витрата'} onSubmit={handleSubmit(save)}>
+    <Sheet
+      as="form"
+      closing={closing}
+      onClose={close}
+      label={expense ? 'Редагувати витрату' : 'Нова витрата'}
+      onSubmit={handleSubmit(save)}
+      footer={<>
+        <Keypad value={() => getValues('amount')} onChange={(a) => set('amount', a)} />
+
+        {expense?.pendingError && !errors.root && <ErrorText>Сервер не прийняв цю зміну: {expense.pendingError}. Виправте й збережіть ще раз або видаліть.</ErrorText>}
+        <ErrorText>{errors.root?.message}</ErrorText>
+        <Button type="submit" variant="big" disabled={!isValid || !splitsFit || isSubmitting}>
+          {isSubmitting ? 'Зберігаю…' : 'Зберегти'}
+        </Button>
+      </>}
+    >
       <SheetHead
         title={expense ? 'Редагувати' : 'Нова витрата'}
         onCancel={close}
@@ -176,13 +191,6 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
         <FieldError message={errors.comment?.message} />
       </div>
 
-      <Keypad value={() => getValues('amount')} onChange={(a) => set('amount', a)} />
-
-      {expense?.pendingError && !errors.root && <ErrorText>Сервер не прийняв цю зміну: {expense.pendingError}. Виправте й збережіть ще раз або видаліть.</ErrorText>}
-      <ErrorText>{errors.root?.message}</ErrorText>
-      <Button type="submit" variant="big" disabled={!isValid || !splitsFit || isSubmitting}>
-        {isSubmitting ? 'Зберігаю…' : 'Зберегти'}
-      </Button>
       {pickingIcon && (
         <ExpenseIconSheet category={active.find((c) => c.id === categoryId)} value={icon} onPick={setIcon} onClose={() => setPickingIcon(false)} />
       )}
