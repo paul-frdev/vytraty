@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ExpenseDays, ExpenseListSkeleton } from '../components/ExpenseDays'
 import { Icon } from '../components/Icon'
 import { useExpenseEditor } from '../components/useExpenseEditor'
@@ -20,9 +20,9 @@ import { withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
 
-interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void; onOpenMenu: () => void }
+interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void; onOpenMenu: () => void; addRequested: boolean; onAddOpened: () => void }
 
-export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, onRecurringChanged, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted, onOpenMenu }: Props) {
+export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, onRecurringChanged, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted, onOpenMenu, addRequested, onAddOpened }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [allTime, setAllTime] = useState(false)
@@ -57,6 +57,14 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
   const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => portions(e).has(c.id)))
   const alerts = budgetAlerts(budgets, expenses, byId)
   const editor = useExpenseEditor({ categories, lastCategoryId: expenses[0]?.category_id ?? null, recurring, onSaved, onRecurringChanged })
+  // A tour or a news item can ask for the empty form.
+  const openForm = useRef(editor.open)
+  useEffect(() => { openForm.current = editor.open })
+  useEffect(() => {
+    if (!addRequested) return
+    openForm.current()
+    onAddOpened()
+  }, [addRequested, onAddOpened])
   const soon = upcoming(recurring ?? [])
   const now = currentYM()
   const isCurrentMonth = ym.y === now.y && ym.m === now.m
@@ -143,7 +151,7 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
 
       <button
         type="button"
-        aria-label="Додати витрату"
+        data-tour="add" aria-label="Додати витрату"
         onClick={() => editor.open()}
         className="press fixed right-5 bottom-[calc(var(--tabbar-h)+20px+env(safe-area-inset-bottom))] z-[4] flex size-15 animate-fab-in items-center justify-center rounded-full bg-accent text-white shadow-[0_6px_16px_rgba(15,118,110,0.35)] active:scale-92 lg:right-[calc(50%-340px)]"
       >

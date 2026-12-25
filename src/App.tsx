@@ -2,10 +2,12 @@ import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
 import { SideDrawer, SideLinks, type SidePage } from './components/SideMenu'
+import { Guide } from './components/Guide'
 import { ConfirmHost } from './components/ConfirmDialog'
 import { listBudgets, listCategories, listRecurring, listUnsorted, listWatch, postDueRecurring } from './lib/api'
 import { currentYM, sameYM, type YM } from './lib/month'
 import { flushPending, isNetworkError, onPendingChange, onSynced, refusedCount } from './lib/offline'
+import { markGuideSeen, pickGuide, type GuideView } from './lib/guide'
 import { readCache, writeCache } from './lib/cache'
 import { openedFromNotification } from './lib/notificationLink'
 import { isConfigured } from './lib/supabase'
@@ -128,6 +130,26 @@ function Shell({ session }: { session: Session }) {
 
   const changeTab = (t: Tab) => { setShowUnsorted(false); summaryScroll.current = 0; setSummaryCategory(null); setTab(t); setSidePage(null) }
 
+  // Welcome for a new account or «Що нового» after an update, once each; the side panel opens them again.
+  const [guide, setGuide] = useState<GuideView | null>(null)
+  const [firstUser] = useState(session.user)
+  useEffect(() => {
+    if (opened) return // came from a notification for something else: next time
+    let cancelled = false
+    pickGuide(firstUser).then((view) => {
+      // Never on top of something the person has already opened.
+      if (!cancelled && view && !document.querySelector('dialog[open]')) setGuide(view)
+    }, () => {})
+    return () => { cancelled = true }
+  }, [opened, firstUser])
+  const changeGuide = (view: GuideView | null) => { setGuide(view); if (!view) void markGuideSeen() }
+  const openTour = () => { changeTab('expenses'); setGuide('tour') }
+  const openNews = () => setGuide('news')
+  // The new expense form lives on «Витрати»: ask for it there.
+  const [addRequested, setAddRequested] = useState(false)
+  const addOpened = useCallback(() => setAddRequested(false), [])
+  const requestAdd = () => { changeTab('expenses'); setAddRequested(true) }
+
   // Send expenses queued offline: on start and whenever the connection returns.
   const [online, setOnline] = useState(() => navigator.onLine)
   useEffect(() => {
@@ -173,7 +195,7 @@ function Shell({ session }: { session: Session }) {
         {sidePage === 'recurring' && <Recurring categories={categories} catsLoading={!catsLoaded} recurring={recurring} onBack={closeSidePage} onChanged={reloadRecurring} onPosted={bump} />}
         {sidePage === 'deals' && <Deals onBack={closeSidePage} onChanged={setWatch} />}
         {!sidePage && (showUnsorted ? <Unsorted categories={categories} catsLoading={!catsLoaded} reloadKey={dataVersion} onBack={() => setShowUnsorted(false)} onSaved={bump} /> : <>
-        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} onRecurringChanged={reloadRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} onOpenMenu={openMenu} />}
+        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} onRecurringChanged={reloadRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} onOpenMenu={openMenu} addRequested={addRequested} onAddOpened={addOpened} />}
         {tab === 'summary' && summaryCategory && <CategoryDetail categoryId={summaryCategory} categories={categories} catsLoading={!catsLoaded} recurring={recurring} onRecurringChanged={reloadRecurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onBack={() => setSummaryCategory(null)} onSaved={bump} onOpenUnsorted={openUnsorted} />}
         {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} onOpenMenu={openMenu} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} onOpenMenu={openMenu} />}
@@ -181,9 +203,10 @@ function Shell({ session }: { session: Session }) {
         </>)}
       </div>
       <TabBar tab={sidePage ? null : tab} onChange={changeTab}>
-        <SideLinks session={session} page={sidePage} onOpen={openSidePage} />
+        <SideLinks session={session} page={sidePage} onOpen={openSidePage} onTour={openTour} onNews={openNews} />
       </TabBar>
-      {menuOpen && <SideDrawer session={session} page={sidePage} onOpen={openSidePage} recurring={recurring} watch={watch} onClose={() => setMenuOpen(false)} />}
+      {menuOpen && <SideDrawer session={session} page={sidePage} onOpen={openSidePage} recurring={recurring} watch={watch} onClose={() => setMenuOpen(false)} onTour={openTour} onNews={openNews} />}
+      {guide && !metaLoading && <Guide view={guide} onView={changeGuide} onAdd={requestAdd} onOpen={openSidePage} />}
       <ConfirmHost />
     </div>
   )
