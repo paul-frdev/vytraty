@@ -1,6 +1,6 @@
 import type { Offer, StoreId } from './types'
 
-export const WATCH_LIMIT = 20
+export const WATCH_LIMIT = 20 // same limit as in migration 0012
 
 export const STORE_NAMES: Record<StoreId, string> = { silpo: 'Сільпо', auchan: 'Ашан', megamarket: 'Мегамаркет' }
 

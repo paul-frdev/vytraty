@@ -38,6 +38,14 @@ describe('CSV: формат', () => {
     expect(text.startsWith('\ufeff')).toBe(true)
     expect(parseCsv(text)).toEqual(rows.map((r) => r.map(String)))
   })
+  it('текст, схожий на формулу, Excel не виконає, а імпорт повертає його без змін', () => {
+    const texts = ['=1+1', '+380', '-', '@a', "'=x", "''=x", "'звичайний", 'a=b', '=HYPERLINK("x";"y")']
+    const cells = toCsv([texts])
+    expect(cells).not.toMatch(/(^\ufeff?|;)"?[=+\-@]/)
+    expect(cells).toContain("'=1+1;'+380;'-;'@a;''=x;'''=x;'звичайний;a=b")
+    expect(parseCsv(cells)).toEqual([texts])
+  })
+
   it('сам визначає роздільник «,» і пропускає порожні рядки', () => {
     expect(parseCsv('a,b\r\n\r\n1,"2,5"\n')).toEqual([['a', 'b'], ['1', '2,5']])
   })

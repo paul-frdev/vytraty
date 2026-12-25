@@ -8,8 +8,9 @@ const MIGRATIONS = join(import.meta.dirname, '../../supabase/migrations')
  * In-memory Postgres with the minimum of Supabase the migrations rely on
  * (auth.users, auth.uid(), the anon/authenticated/service_role roles), then
  * every migration in order — the same SQL that runs in Supabase.
+ * `before`: only the migrations up to this number, to test the next one on existing data.
  */
-export async function freshDb(): Promise<PGlite> {
+export async function freshDb(before?: string): Promise<PGlite> {
   const db = new PGlite()
   await db.exec(`
     create role anon; create role authenticated; create role service_role;
@@ -18,7 +19,7 @@ export async function freshDb(): Promise<PGlite> {
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   `)
-  for (const f of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort()) {
+  for (const f of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql') && (!before || n < before)).sort()) {
     await db.exec(readFileSync(join(MIGRATIONS, f), 'utf8'))
   }
   return db

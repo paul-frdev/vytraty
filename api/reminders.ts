@@ -17,6 +17,11 @@ interface Subscription { id: string; user_id: string; endpoint: string; p256dh: 
 interface Notice { title: string; body: string; tag: string; url?: string } // url: what a tap opens; public/push-sw.js opens «Регулярні платежі» without it
 interface Spent { id: string; amount_kop: number; category_id: string | null; recurring_id: string | null; splits?: { category_id: string; amount_kop: number }[] | null }
 
+const TIMEOUT_MS = 20_000
+const PUSH_TIMEOUT_MS = 10_000
+// Push services of the browsers: Chrome and other Chromium ones, Firefox, Safari, Edge. Nothing is sent to any other address.
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|android\.googleapis\.com|jmt17\.google\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)*notify\.windows\.com)$/
+
 const supabaseUrl = () => (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
 const anonKey = () => process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? ''
 const serviceKey = () => process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
@@ -41,10 +46,21 @@ async function db<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${supabaseUrl()}${path}`, {
     ...init,
     headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json', ...init.headers },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   })
   const text = await res.text()
   if (!res.ok) throw new Error(`Supabase ${res.status}: ${text.slice(0, 300)}`)
   return (text ? JSON.parse(text) : null) as T
+}
+
+/** Reads a list page by page, by id: Supabase returns at most 1000 rows at once. */
+async function dbAll<T extends { id: string }>(path: string): Promise<T[]> {
+  const rows: T[] = []
+  for (;;) {
+    const page = await db<T[]>(`${path}&order=id&limit=1000${rows.length ? `&id=gt.${rows[rows.length - 1].id}` : ''}`)
+    rows.push(...page)
+    if (page.length < 1000) return rows
+  }
 }
 
 const money = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -67,16 +83,10 @@ function notice(r: Reminder): Notice {
 const whole = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 })
 const monthName = new Intl.DateTimeFormat('uk-UA', { month: 'long', timeZone: 'UTC' })
 
-/** All expenses of a user dated in [from, to), page by page: Supabase returns at most 1000 rows at once. */
-async function expensesBetween(userId: string, from: string, to: string): Promise<Spent[]> {
-  const rows: Spent[] = []
-  for (;;) {
-    const after = rows.length ? `&id=gt.${rows[rows.length - 1].id}` : ''
-    // '*' because `splits` exists only after migration 0011, and naming it would fail before that.
-    const page = await db<Spent[]>(`/rest/v1/expenses?select=*&user_id=eq.${userId}&spent_on=gte.${from}&spent_on=lt.${to}&order=id&limit=1000${after}`)
-    rows.push(...page)
-    if (page.length < 1000) return rows
-  }
+/** All expenses of a user dated in [from, to). */
+function expensesBetween(userId: string, from: string, to: string): Promise<Spent[]> {
+  // '*' because `splits` exists only after migration 0011, and naming it would fail before that.
+  return dbAll<Spent>(`/rest/v1/expenses?select=*&user_id=eq.${userId}&spent_on=gte.${from}&spent_on=lt.${to}`)
 }
 
 /** «Грудень: 18 400 ₴. Найбільше: Їжа, 6 200 ₴» for the month before `today` (the 1st); null when nothing was spent. */
@@ -95,7 +105,7 @@ async function monthSummary(userId: string, today: string): Promise<Notice | nul
     for (const p of e.splits ?? []) { add(p.category_id, p.amount_kop); add(e.category_id, -p.amount_kop) }
   }
   const [topId, topKop] = [...byCategory].sort((a, b) => b[1] - a[1])[0]
-  const names = topId ? await db<{ name: string }[]>(`/rest/v1/categories?select=name&id=eq.${topId}`) : []
+  const names = topId ? await db<{ name: string }[]>(`/rest/v1/categories?select=name&id=eq.${topId}&user_id=eq.${userId}`) : []
   const hryvnias = (kop: number) => `${whole.format(kop / 100)} ₴`
   const month = monthName.format(first)
   return {
@@ -157,7 +167,7 @@ async function summariesFor(today: string): Promise<{ items: { userId: string; n
   const items: { userId: string; notice: Notice }[] = []
   const errors: string[] = []
   try {
-    const subs = await db<{ user_id: string }[]>('/rest/v1/push_subscriptions?select=user_id')
+    const subs = await dbAll<{ id: string; user_id: string }>('/rest/v1/push_subscriptions?select=id,user_id')
     for (const userId of new Set(subs.map((s) => s.user_id))) {
       for (const summary of due) {
         try {
@@ -174,17 +184,27 @@ async function summariesFor(today: string): Promise<{ items: { userId: string; n
   return { items, errors }
 }
 
+function isPushService(endpoint: string): boolean {
+  try {
+    const u = new URL(endpoint)
+    return u.protocol === 'https:' && PUSH_HOSTS.test(u.hostname) && u.port === ''
+  } catch {
+    return false
+  }
+}
+
 /** Sends each notice to every device of its user; removes subscriptions the push service says are gone. */
 async function deliver(items: { userId: string; notice: Notice }[], origin: string): Promise<{ sent: number; failed: number }> {
   if (items.length === 0) return { sent: 0, failed: 0 }
   setVapidDetails(process.env.VAPID_SUBJECT || origin, vapidPublic(), process.env.VAPID_PRIVATE_KEY!)
   const users = [...new Set(items.map((i) => i.userId))]
-  const subs = await db<Subscription[]>(`/rest/v1/push_subscriptions?select=id,user_id,endpoint,p256dh,auth&user_id=in.(${users.join(',')})`)
+  const subs = await dbAll<Subscription>(`/rest/v1/push_subscriptions?select=id,user_id,endpoint,p256dh,auth&user_id=in.(${users.join(',')})`)
   let sent = 0, failed = 0
   const gone = new Set<string>()
   await Promise.all(items.flatMap((item) => subs.filter((s) => s.user_id === item.userId).map(async (s) => {
+    if (!isPushService(s.endpoint)) { failed++; return }
     try {
-      await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(item.notice), { TTL: 60 * 60 * 24 })
+      await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(item.notice), { TTL: 60 * 60 * 24, timeout: PUSH_TIMEOUT_MS })
       sent++
     } catch (e) {
       failed++
@@ -206,11 +226,14 @@ export async function GET(request: Request): Promise<Response> {
   // Records due payments even when push is not set up yet.
   const run = await db<{ today: string; reminders: Reminder[]; posted: number }>('/rest/v1/rpc/recurring_daily_run', { method: 'POST', body: '{}' })
   if (missingEnv()) return json(200, { ...run, push: 'not configured' })
+  const origin = new URL(request.url).origin
+  // Reminders go first: they are already marked as sent in the database, so a slow summary must not lose them.
+  const reminded = await deliver(run.reminders.map((r) => ({ userId: r.user_id, notice: notice(r) })), origin)
   // After the due payments are recorded, so one dated the last day of the week or month is in its summary.
   const summaries = await summariesFor(run.today)
   if (summaries.errors.length) console.error('Підсумок не надіслано:', summaries.errors.join('; '))
-  const items = [...run.reminders.map((r) => ({ userId: r.user_id, notice: notice(r) })), ...summaries.items]
-  const result = await deliver(items, new URL(request.url).origin)
+  const summarized = await deliver(summaries.items, origin)
+  const result = { sent: reminded.sent + summarized.sent, failed: reminded.failed + summarized.failed }
   return json(200, { today: run.today, posted: run.posted, reminders: run.reminders.length, summaries: summaries.items.length, ...(summaries.errors.length ? { summaryErrors: summaries.errors.length } : {}), ...result })
 }
 

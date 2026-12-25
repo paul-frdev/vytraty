@@ -1,7 +1,7 @@
 import { deleteAllPushSubscriptions } from './api'
-import { allowCache, clearCache, clearServerCopies } from './cache'
+import { allowCache, clearCache, clearServerCopies, deviceOwner, setDeviceOwner } from './cache'
 import { confirmDialog } from './confirm'
-import { flushPending, getPending } from './offline'
+import { flushPending, getPending, savesSettled } from './offline'
 import { disablePush } from './push'
 import { supabase } from './supabase'
 
@@ -18,8 +18,6 @@ export function clearLocalData(): void {
   for (const k of Object.keys(localStorage)) if (k.startsWith('vytraty.')) localStorage.removeItem(k)
 }
 
-const OWNER_KEY = 'vytraty.owner'
-
 /**
  * Called whenever a session appears, before any data is read: whatever another account
  * left on this device (for example, after its session expired) is removed first.
@@ -27,7 +25,7 @@ const OWNER_KEY = 'vytraty.owner'
 export function claimDevice(userId: string): void {
   allowCache()
   try {
-    const owner = localStorage.getItem(OWNER_KEY)
+    const owner = deviceOwner()
     if (owner === userId) return
     clearServerCopies()
     // No owner: a device from before this check, or after a normal sign-out. Unsent changes are kept.
@@ -35,7 +33,7 @@ export function claimDevice(userId: string): void {
       clearLocalData()
       void disablePush().catch(() => undefined)
     }
-    localStorage.setItem(OWNER_KEY, userId)
+    setDeviceOwner(userId)
   } catch {
     // Storage blocked: nothing is kept on the device anyway.
   }
@@ -51,6 +49,8 @@ async function briefly(p: Promise<unknown>): Promise<void> {
  * Asks first if some changes could not be sent. Returns an error message, or null (also when cancelled).
  */
 export async function signOut(scope: 'local' | 'global'): Promise<string | null> {
+  // An expense being saved right now either reaches the server or joins the queue, and is then counted below.
+  await briefly(savesSettled())
   if (getPending().length > 0) await briefly(flushPending())
   const unsent = getPending().length
   if (unsent > 0 && !(await confirmDialog({

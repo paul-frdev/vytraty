@@ -10,7 +10,7 @@ vi.mock('../src/lib/supabase', async () => {
 })
 
 const offline = await import('../src/lib/offline')
-const { addExpense, deleteExpense, flushPending, getPending, isNetworkError, onSynced, refusedCount, restoreExpense, updateExpense, withPending } = offline
+const { addExpense, deleteExpense, flushPending, getPending, isNetworkError, onSynced, refusedCount, restoreExpense, savesSettled, updateExpense, withPending } = offline
 
 const net = { onLine: true }
 let uuid = 0
@@ -171,6 +171,40 @@ describe('withPending: список місяця з офлайн-змінами'
       ['c', 5000, false],
       ['b', 1, true],
     ])
+  })
+})
+
+describe('кілька акаунтів на одному пристрої', () => {
+  const as = (user: string | null) => (user ? localStorage.setItem('vytraty.owner', user) : localStorage.removeItem('vytraty.owner'))
+
+  it('чужу чергу не видно, не надсилає і не губить', async () => {
+    as('a')
+    net.onLine = false
+    await addExpense(input({ comment: 'від А' }))
+    as('b')
+    expect(getPending()).toEqual([])
+    await addExpense(input({ comment: 'від Б' }))
+    net.onLine = true
+    expect(await flushPending()).toBe(1)
+    expect(fake.db.tables.expenses.map((r) => r.comment)).toEqual(['від Б'])
+    as('a')
+    expect(await flushPending()).toBe(1)
+    expect(fake.db.tables.expenses.map((r) => r.comment)).toEqual(['від Б', 'від А'])
+    expect(localStorage.getItem('vytraty.pending-expenses')).toBe('[]')
+  })
+
+  it('збереження, що обірвалося вже після виходу, лишається за своїм акаунтом', async () => {
+    as('a')
+    fake.db.failNext({ network: true })
+    const save = addExpense(input({ comment: 'від А' }))
+    as(null) // signed out while saving
+    await savesSettled()
+    expect(await save).toBe('queued')
+    as('b')
+    expect(await flushPending()).toBe(0)
+    expect(fake.db.tables.expenses ?? []).toEqual([])
+    as('a')
+    expect(getPending().map((p) => p.row.comment)).toEqual(['від А'])
   })
 })
 

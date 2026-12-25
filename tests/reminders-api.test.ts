@@ -52,6 +52,7 @@ describe('підсумки місяця й тижня', () => {
   let today: string
   let reminders: unknown[]
   let failExpenses: boolean
+  let endpoints: string[]
   const row = (id: number, amount_kop: number, category_id: string | null, spent_on: string, user_id = 'u1'): Row =>
     ({ id: String(id).padStart(5, '0'), user_id, amount_kop, category_id, spent_on })
   const sent = () => push.sendNotification.mock.calls.map(([sub, body]) => ({ to: sub.endpoint, ...JSON.parse(body) }))
@@ -61,6 +62,7 @@ describe('підсумки місяця й тижня', () => {
     today = '2027-01-01'
     reminders = []
     failExpenses = false
+    endpoints = ['https://web.push.apple.com/u1', 'https://web.push.apple.com/u2']
     expenses = [
       row(1, 1_000_000, 'rent', '2026-11-30'),
       row(2, 620_000, 'food', '2026-12-01'),
@@ -82,8 +84,8 @@ describe('підсумки місяця й тижня', () => {
       const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
       switch (url.pathname.split('/').pop()) {
         case 'recurring_daily_run': return reply({ today, reminders, posted: 0 })
-        case 'push_subscriptions': return reply(['u1', 'u2'].map((u) => ({ id: u, user_id: u, endpoint: `https://push/${u}`, p256dh: 'k', auth: 'a' })))
-        case 'categories': return reply(eq('id') === 'food' ? [{ name: 'Їжа' }] : [])
+        case 'push_subscriptions': return reply(['u1', 'u2'].map((u, i) => ({ id: u, user_id: u, endpoint: endpoints[i], p256dh: 'k', auth: 'a' })).filter((s) => s.id > (p.get('id')?.replace('gt.', '') ?? '')))
+        case 'categories': return reply(eq('id') === 'food' && eq('user_id') ? [{ name: 'Їжа' }] : [])
         case 'expenses': {
           if (failExpenses) return reply({ message: 'timeout' }, 500)
           const [from, to] = p.getAll('spent_on').map((v) => v.replace(/^(gte|lt)\./, ''))
@@ -105,7 +107,7 @@ describe('підсумки місяця й тижня', () => {
     expect(await (await cron('Bearer cron')).json()).toMatchObject({ summaries: 1, sent: 1, failed: 0 })
     const [n, ...rest] = sent()
     expect(rest).toEqual([]) // u2 has no expenses
-    expect(n.to).toBe('https://push/u1')
+    expect(n.to).toBe('https://web.push.apple.com/u1')
     expect(plain(n.title)).toBe('Грудень: 25 400 ₴')
     expect(plain(n.body)).toBe('Найбільше: Їжа, 13 200 ₴')
     expect(n.url).toBe('/?view=summary&month=2026-12')
@@ -138,6 +140,24 @@ describe('підсумки місяця й тижня', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ reminders: 1, summaries: 0, summaryErrors: 2, sent: 1 })
     expect(sent()[0].title).toBe('Скоро платіж: Оренда')
+  })
+
+  it('нагадування надсилаються до підсумків', async () => {
+    reminders = [{ user_id: 'u1', title: 'Оренда', amount_kop: 900_000, next_due: '2027-01-02', days_left: 1 }]
+    await cron('Bearer cron')
+    expect(sent().map((n) => plain(n.title))).toEqual(['Скоро платіж: Оренда', 'Грудень: 25 400 ₴'])
+    expect(push.sendNotification.mock.calls[0][2]).toMatchObject({ timeout: 10_000 })
+  })
+
+  it.each(['https://example.com/x', 'http://web.push.apple.com/x', 'https://web.push.apple.com.example.com/x', 'https://web.push.apple.com:8443/x', 'https://evilpush.apple.com/x', 'щось'])('не надсилає на адресу, що не є push-службою: %s', async (endpoint) => {
+    endpoints[0] = endpoint
+    expect(await (await cron('Bearer cron')).json()).toMatchObject({ sent: 0, failed: 1 })
+    expect(push.sendNotification).not.toHaveBeenCalled()
+  })
+
+  it.each(['https://fcm.googleapis.com/fcm/send/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://wns2-par02p.notify.windows.com/w/?token=x', 'https://web.push.apple.com/x'])('надсилає через %s', async (endpoint) => {
+    endpoints[0] = endpoint
+    expect(await (await cron('Bearer cron')).json()).toMatchObject({ sent: 1, failed: 0 })
   })
 
   describe('щопонеділка', () => {

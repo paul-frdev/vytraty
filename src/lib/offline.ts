@@ -1,3 +1,4 @@
+import { deviceOwner } from './cache'
 import { supabase } from './supabase'
 import type { Expense, ExpenseInput } from './types'
 
@@ -12,12 +13,11 @@ import type { Expense, ExpenseInput } from './types'
  * If the server refuses an operation (not a network problem), it stays in the
  * queue with `error` set and is not retried until the person edits it, so one
  * bad record no longer blocks the rest.
+ *
+ * Each operation remembers its account (`owner`); other accounts on the same device neither see nor send it.
  */
 export type QueuedRow = Expense & { id: string; created_at: string }
-export type PendingOp =
-  | { op: 'add'; id: string; row: QueuedRow; error?: string }
-  | { op: 'update'; id: string; row: QueuedRow; error?: string }
-  | { op: 'delete'; id: string; row: QueuedRow; error?: string }
+export interface PendingOp { op: 'add' | 'update' | 'delete'; id: string; row: QueuedRow; error?: string; owner?: string }
 
 const KEY = 'vytraty.pending-expenses'
 const listeners = new Set<() => void>()
@@ -28,7 +28,7 @@ function strip(e: Expense): QueuedRow {
   return row
 }
 
-export function getPending(): PendingOp[] {
+function readQueue(): PendingOp[] {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? '[]') as (PendingOp | QueuedRow)[]
     // Older versions stored bare rows: those were all additions.
@@ -38,8 +38,15 @@ export function getPending(): PendingOp[] {
   }
 }
 
+// Operations saved before `owner` existed belong to whoever is signed in.
+const isMine = (p: PendingOp) => !p.owner || p.owner === deviceOwner()
+
+export function getPending(): PendingOp[] {
+  return readQueue().filter(isMine)
+}
+
 function setPending(list: PendingOp[]) {
-  localStorage.setItem(KEY, JSON.stringify(list))
+  localStorage.setItem(KEY, JSON.stringify([...readQueue().filter((p) => !isMine(p)), ...list]))
   listeners.forEach((l) => l())
 }
 
@@ -107,19 +114,39 @@ async function sendWithFallback(p: PendingOp): Promise<void> {
 
 /** Puts an operation in the queue, merging it with one already waiting for the same expense. */
 function enqueue(next: PendingOp) {
+  // Signed out while it was being saved: kept for its own account, not merged with anything here.
+  if (!isMine(next)) { localStorage.setItem(KEY, JSON.stringify([...readQueue().filter((p) => p.id !== next.id), next])); return }
   const list = getPending()
   const i = list.findIndex((p) => p.id === next.id)
   if (i < 0) { setPending([...list, next]); return }
   const prev = list[i]
   let merged: PendingOp | null = next
-  if (prev.op === 'add' && next.op === 'update') merged = { op: 'add', id: next.id, row: next.row }
+  if (prev.op === 'add' && next.op === 'update') merged = { ...next, op: 'add' }
   else if (prev.op === 'add' && next.op === 'delete') merged = null // never reached the server
   else if (prev.op === 'delete' && next.op === 'add') merged = null // undo of a delete that was not sent yet
   setPending(merged ? list.map((p, j) => (j === i ? merged : p)) : list.filter((_, j) => j !== i))
 }
 
+const saving = new Set<Promise<unknown>>()
+
+function track<T>(p: Promise<T>): Promise<T> {
+  saving.add(p)
+  const done = () => { saving.delete(p) }
+  p.then(done, done)
+  return p
+}
+
+/** Resolves when nothing is being saved: every change is then on the server, in the queue or refused. */
+export async function savesSettled(): Promise<void> {
+  await Promise.allSettled([...saving])
+}
+
 /** Saves now if possible, otherwise queues. Returns which one happened. */
-async function apply(p: PendingOp): Promise<'saved' | 'queued'> {
+function apply(change: PendingOp): Promise<'saved' | 'queued'> {
+  return track(applyNow({ ...change, owner: deviceOwner() ?? undefined }))
+}
+
+async function applyNow(p: PendingOp): Promise<'saved' | 'queued'> {
   // A change to an expense that is still waiting is merged locally and sent with it.
   if (getPending().some((q) => q.id === p.id) || !navigator.onLine) {
     enqueue(p)
@@ -149,7 +176,11 @@ export function updateExpense(expense: Expense, input: ExpenseInput): Promise<'s
  * Puts several expenses into one category. Online it is a single request that changes only the category,
  * so either all of them move or none; expenses still waiting to be sent, or all of them offline, go through the queue.
  */
-export async function moveExpenses(expenses: Expense[], categoryId: string | null): Promise<void> {
+export function moveExpenses(expenses: Expense[], categoryId: string | null): Promise<void> {
+  return track(moveNow(expenses, categoryId, deviceOwner() ?? undefined))
+}
+
+async function moveNow(expenses: Expense[], categoryId: string | null, owner: string | undefined): Promise<void> {
   const waiting = new Set(getPending().map((p) => p.id))
   const direct = navigator.onLine ? expenses.filter((e) => !waiting.has(e.id)) : []
   // Ids travel in the address, so a very long list is split.
@@ -160,15 +191,15 @@ export async function moveExpenses(expenses: Expense[], categoryId: string | nul
       if (error) throw new DbError(error.message, error.code)
     } catch (e) {
       if (!isNetworkError(e)) throw e
-      for (const x of part) enqueueMove(x, categoryId)
+      for (const x of part) enqueueMove(x, categoryId, owner)
     }
   }
-  for (const e of expenses) if (!direct.includes(e)) enqueueMove(e, categoryId)
+  for (const e of expenses) if (!direct.includes(e)) enqueueMove(e, categoryId, owner)
   if (getPending().length > 0) void flushPending().catch(() => {})
 }
 
-function enqueueMove(expense: Expense, categoryId: string | null) {
-  enqueue({ op: 'update', id: expense.id, row: { ...strip(expense), category_id: categoryId } })
+function enqueueMove(expense: Expense, categoryId: string | null, owner: string | undefined) {
+  enqueue({ op: 'update', id: expense.id, owner, row: { ...strip(expense), category_id: categoryId } })
 }
 
 export function deleteExpense(expense: Expense): Promise<'saved' | 'queued'> {

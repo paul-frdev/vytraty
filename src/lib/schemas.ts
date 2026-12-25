@@ -2,6 +2,9 @@ import { z } from 'zod'
 import { parseAmount } from './money'
 import { toIsoDate, today } from './dates'
 
+// Zod otherwise tries to compile its checks with eval, which the page's security policy (vite.config.ts) forbids.
+z.config({ jitless: true })
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const MAX_KOP = 999_999_999 // 9 digits on the keypad
 

@@ -101,6 +101,21 @@ describe('акції: запити до магазинів', () => {
     expect((patches[0].body as { offers: Offer[] }).offers.map((o) => o.title)).toEqual(['Гречка Сільпо', 'Гречка Мега'])
   })
 
+  it('помилка збереження одного товару не зупиняє решту', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://db.example')
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon')
+    const saved: string[] = []
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('select=id,query')) return ok(['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, query: `товар ${id}${id}` })))
+      if (url.includes('id=eq.a')) return new Response('{"message":"boom"}', { status: 500 })
+      if (url.includes('id=eq.')) { saved.push(url.slice(-1)); return new Response(null, { status: 204 }) }
+      return storeReply(url)
+    })
+    const res = await POST(new Request('https://app/api/deals', { method: 'POST', headers: { authorization: 'Bearer user-jwt' } }))
+    expect(res.status).toBe(502)
+    expect(saved.sort()).toEqual(['b', 'c', 'd', 'e', 'f'])
+  })
+
   it('POST без токена → 401; прострочений токен → 401', async () => {
     vi.stubEnv('VITE_SUPABASE_URL', 'https://db.example')
     vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon')
