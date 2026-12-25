@@ -1,9 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
-import { Button, ErrorText, Field } from '../components/ui'
+import { useForm, useWatch } from 'react-hook-form'
+import { Button, ErrorText, Field, FieldError } from '../components/ui'
+import { PasswordInput, PasswordRules } from '../components/PasswordInput'
 import { cn } from '../components/styles'
-import { emailOnly, loginSchema, type LoginForm } from '../lib/schemas'
+import { passwordError } from '../lib/authErrors'
+import { emailOnly, loginSchema, signupSchema, type LoginForm } from '../lib/schemas'
 import { supabase } from '../lib/supabase'
 
 type Mode = 'signin' | 'signup'
@@ -14,10 +16,9 @@ function translate(message: string): string {
   if (m.includes('invalid login credentials')) return 'Невірний email або пароль.'
   if (m.includes('email not confirmed')) return 'Email ще не підтверджено. Перевірте пошту.'
   if (m.includes('user already registered')) return 'Такий email уже зареєстровано. Увійдіть або скиньте пароль.'
-  if (m.includes('password should be at least')) return 'Пароль має містити щонайменше 6 символів.'
   if (m.includes('rate limit')) return 'Забагато листів за короткий час. Спробуйте пізніше або увійдіть через Google чи паролем.'
   if (m.includes('provider is not enabled')) return 'Вхід через Google ще не ввімкнено в Supabase.'
-  return message
+  return passwordError(message) ?? message
 }
 
 function GoogleLogo() {
@@ -38,11 +39,20 @@ export function Login() {
   const [mode, setMode] = useState<Mode>('signin')
   const [status, setStatus] = useState<Status>('idle')
   const [message, setMessage] = useState('')
-  const { register, handleSubmit, trigger, getValues, formState: { errors } } = useForm<LoginForm>({
-    resolver: zodResolver(loginSchema),
+  const { register, handleSubmit, trigger, getValues, clearErrors, control, formState: { errors } } = useForm<LoginForm>({
+    resolver: zodResolver(mode === 'signup' ? signupSchema : loginSchema),
     mode: 'onTouched',
     defaultValues: { email: '', password: '' },
   })
+
+  const password = useWatch({ control, name: 'password' })
+
+  /** The two tabs have different password rules, so errors of one make no sense on the other. */
+  function switchMode(next: Mode) {
+    setMode(next)
+    clearErrors()
+    if (status === 'error') setStatus('idle')
+  }
 
   const busy = status === 'busy'
 
@@ -137,23 +147,27 @@ export function Login() {
       <div className="flex items-center gap-3 text-[13px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"><span>або</span></div>
 
       <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1" role="tablist">
-        <button type="button" role="tab" aria-selected={mode === 'signin'} className={segBtn(mode === 'signin')} onClick={() => setMode('signin')}>Вхід</button>
-        <button type="button" role="tab" aria-selected={mode === 'signup'} className={segBtn(mode === 'signup')} onClick={() => setMode('signup')}>Реєстрація</button>
+        <button type="button" role="tab" aria-selected={mode === 'signin'} className={segBtn(mode === 'signin')} onClick={() => switchMode('signin')}>Вхід</button>
+        <button type="button" role="tab" aria-selected={mode === 'signup'} className={segBtn(mode === 'signup')} onClick={() => switchMode('signup')}>Реєстрація</button>
       </div>
 
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-3">
         <Field label="Email" error={errors.email?.message} className="text-ink">
           <input type="email" autoComplete="email" className={fieldBox} aria-invalid={errors.email ? true : undefined} {...register('email')} />
         </Field>
-        <Field label="Пароль" error={errors.password?.message} className="text-ink">
-          <input
-            type="password"
+        <div className="flex flex-col gap-1 text-[15px]">
+          <label htmlFor="password">Пароль</label>
+          <PasswordInput
+            id="password"
             autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
             className={fieldBox}
             aria-invalid={errors.password ? true : undefined}
+            aria-describedby={mode === 'signup' ? 'password-rules' : undefined}
             {...register('password')}
           />
-        </Field>
+          <FieldError message={errors.password?.message} />
+          {mode === 'signup' && <PasswordRules id="password-rules" value={password} />}
+        </div>
         <Button type="submit" variant="big" disabled={busy}>
           {busy ? 'Зачекайте…' : mode === 'signin' ? 'Увійти' : 'Зареєструватися'}
         </Button>

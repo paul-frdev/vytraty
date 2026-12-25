@@ -56,16 +56,37 @@ function yearAgo() {
 }
 
 const email = z.string().trim().min(1, 'Введіть email.').pipe(z.email('Схоже, email написано з помилкою.'))
-const password = z.string().min(6, 'Пароль має містити щонайменше 6 символів.').max(72, 'Пароль до 72 символів.')
 
-export const loginSchema = z.object({ email, password })
+/** Sign-in accepts any existing password: rules for new passwords must not lock out older accounts. */
+export const loginSchema = z.object({ email, password: z.string().min(1, 'Введіть пароль.') })
 export type LoginForm = z.infer<typeof loginSchema>
 export const emailOnly = loginSchema.pick({ email: true })
 
 export const nameSchema = z.object({ name: z.string().trim().min(1, 'Введіть ім\'я.').max(60, 'Ім\'я до 60 символів.') })
 export type NameForm = z.infer<typeof nameSchema>
 
-export const passwordSchema = z.object({ password })
+/**
+ * Rules for a new password, also shown as a live list under the field.
+ * Latin letters because Supabase's "Letters and digits" setting counts only those.
+ */
+export const passwordRules: { label: string; ok: (p: string) => boolean }[] = [
+  { label: 'щонайменше 8 символів', ok: (p) => [...p].length >= 8 },
+  { label: 'латинська літера', ok: (p) => /[a-z]/i.test(p) },
+  { label: 'цифра', ok: (p) => /[0-9]/.test(p) },
+]
+
+const newPassword = z.string().superRefine((p, ctx) => {
+  const missing = passwordRules.filter((r) => !r.ok(p)).map((r) => r.label)
+  const add = (message: string) => ctx.addIssue({ code: 'custom', message })
+  if (!p) add('Введіть пароль.')
+  else if (missing.length) add(`Ще потрібно: ${missing.join(', ')}.`)
+  // Supabase counts bytes, and a Cyrillic letter takes two.
+  else if (new TextEncoder().encode(p).length > 72) add('Пароль задовгий: до 72 символів, кирилична літера рахується за два.')
+})
+
+export const signupSchema = z.object({ email, password: newPassword })
+
+export const passwordSchema = z.object({ password: newPassword })
 export type PasswordForm = z.infer<typeof passwordSchema>
 
 /** Category name, unique among the user's categories (case-insensitive). */
