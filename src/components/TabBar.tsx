@@ -27,6 +27,7 @@ export function TabBar({ tab, onChange, children }: { tab: Tab | null; onChange:
           <button
             key={t.id}
             type="button"
+            data-tour={t.id}
             aria-current={active ? 'page' : undefined}
             onClick={() => onChange(t.id)}
             className={cn(

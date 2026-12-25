@@ -16,10 +16,10 @@ const LINKS: { id: Exclude<SidePage, 'account'>; label: string; icon: IconName }
   { id: 'deals', label: 'Акції на мої товари', icon: 'tag' },
 ]
 
-interface Props { session: Session; page: SidePage | null; onOpen: (page: SidePage) => void }
+interface Props { session: Session; page: SidePage | null; onOpen: (page: SidePage) => void; onTour: () => void; onNews: () => void }
 
 /** Desktop: the same pages as compact rows under the tabs, always visible. */
-export function SideLinks({ session, page, onOpen }: Props) {
+export function SideLinks({ session, page, onOpen, onTour, onNews }: Props) {
   const row = (id: SidePage, icon: ReactNode, label: string) => (
     <button
       key={id}
@@ -33,15 +33,28 @@ export function SideLinks({ session, page, onOpen }: Props) {
     </button>
   )
   return (
-    <div className="mt-3 hidden flex-col gap-1 border-t border-line pt-4 lg:flex">
+    <div data-tour="menu" className="mt-3 hidden flex-col gap-1 border-t border-line pt-4 lg:flex">
       {LINKS.map((l) => row(l.id, <Icon name={l.icon} />, l.label))}
       {row('account', <Avatar user={session.user} size={26} />, 'Особистий кабінет')}
+      <div className="mt-3 flex flex-col border-t border-line pt-3">
+        <HelpLinks onTour={onTour} onNews={onNews} />
+      </div>
     </div>
   )
 }
 
+/** «Що нового» and the tour, to open again at any time. */
+function HelpLinks({ onTour, onNews }: { onTour: () => void; onNews: () => void }) {
+  const link = (label: string, icon: IconName, onClick: () => void) => (
+    <button type="button" onClick={onClick} className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-left text-[15px] text-muted transition-colors active:bg-surface-2">
+      <span className="flex w-[22px] flex-none justify-center"><Icon name={icon} size={20} /></span>{label}
+    </button>
+  )
+  return <>{link('Що нового', 'sparkle', onNews)}{link('Екскурсія', 'compass', onTour)}</>
+}
+
 /** Phones: a panel that slides out from the left edge. */
-export function SideDrawer({ session, page, onOpen, recurring, watch, onClose }: Props & {
+export function SideDrawer({ session, page, onOpen, recurring, watch, onClose, onTour, onNews }: Props & {
   recurring: RecurringPayment[] | null // null while loading
   watch: WatchItem[] | null // null while loading
   onClose: () => void
@@ -80,6 +93,9 @@ export function SideDrawer({ session, page, onOpen, recurring, watch, onClose }:
             </span>
           </button>
         ))}
+        <div className="mt-auto flex flex-col border-t border-line pt-2">
+          <HelpLinks onTour={() => dismiss(() => { onClose(); onTour() })} onNews={() => dismiss(() => { onClose(); onNews() })} />
+        </div>
       </nav>
     </Modal>
   )
@@ -87,7 +103,7 @@ export function SideDrawer({ session, page, onOpen, recurring, watch, onClose }:
 
 /** Opens the drawer; not shown on desktop, where the panel is always visible. */
 export function MenuButton({ onClick }: { onClick: () => void }) {
-  return <Button variant="icon" aria-label="Відкрити бокову панель" className="-ml-2.5 lg:hidden" onClick={onClick}><Icon name="menu" /></Button>
+  return <Button variant="icon" data-tour="menu" aria-label="Відкрити бокову панель" className="-ml-2.5 lg:hidden" onClick={onClick}><Icon name="menu" /></Button>
 }
 
 function recurringNote(list: RecurringPayment[]) {
