@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Icon } from '../components/Icon'
 import { Button, Card, ErrorText, FieldError, Input, PageBody, PageHeader, PageTitle, SectionTitle, Skeleton } from '../components/ui'
+import { ThemeSwitch } from '../components/ThemeSwitch'
 import { PasswordInput, PasswordRules } from '../components/PasswordInput'
 import { cn, rowClass } from '../components/styles'
 import { passwordError } from '../lib/authErrors'
@@ -116,6 +117,12 @@ export function Account({ session, onBack }: { session: Session; onBack: () => v
 
         <ErrorText>{error}</ErrorText>
         {note && <p className="m-0 text-[13px]" role="status">{note}</p>}
+
+        <SectionTitle>Тема</SectionTitle>
+        <Card padded>
+          <ThemeSwitch />
+          <p className="m-0 text-[13px] text-muted">«Системна» змінюється разом із темою пристрою. Вибір діє лише на цьому пристрої.</p>
+        </Card>
 
         <SectionTitle>Ім'я</SectionTitle>
         <Card as="form" padded onSubmit={saveName} noValidate>
