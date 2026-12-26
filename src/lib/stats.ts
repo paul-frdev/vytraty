@@ -42,6 +42,29 @@ export function dailyAllowance(limitKop: number, spentKop: number, plannedKop: n
   return { free, perDay: free > 0 ? Math.floor(free / Math.max(1, daysLeft)) : 0 }
 }
 
+/** Sum of what regular payments recorded, and of everything else. */
+export function splitRecurring(expenses: Pick<Expense, 'amount_kop' | 'recurring_id'>[]): { recurring: number; rest: number } {
+  const recurring = totalKop(expenses.filter((e) => e.recurring_id))
+  return { recurring, rest: totalKop(expenses) - recurring }
+}
+
+/** The first days say too little about the whole month. */
+export const FORECAST_FROM_DAY = 7
+
+/**
+ * Where the month ends at the current pace, or null when it is too early, the month is over, or there is nothing to go by.
+ * Only everyday spending is stretched to the whole month. Regular payments, expenses for a period (rent) and single
+ * purchases that make up over a third of the rest happen once, so they are added as they are, like `stillDueKop`.
+ */
+export function forecastMonth(expenses: Pick<Expense, 'amount_kop' | 'recurring_id' | 'period_end'>[], passed: number, days: number, stillDueKop: number): number | null {
+  if (passed < FORECAST_FROM_DAY || passed >= days) return null
+  const usual = expenses.filter((e) => !e.recurring_id && !e.period_end)
+  const usualTotal = totalKop(usual)
+  const everyday = totalKop(usual.filter((e) => e.amount_kop * 3 <= usualTotal))
+  if (everyday === 0) return null
+  return Math.round(totalKop(expenses) - everyday + (everyday * days) / passed + stillDueKop)
+}
+
 export type BudgetLevel = 'ok' | 'warn' | 'over'
 
 /** How full a budget is: whole percent, colour level, and what is left (negative when over the limit). */

@@ -26,6 +26,7 @@ function sample(): BackupFile {
     ],
     budgets: [{ id: 'b1', category_id: null, monthly_limit_kop: 3000000, warn_at_percent: 80 }, { id: 'b2', category_id: 'c-food', monthly_limit_kop: 800000, warn_at_percent: 90 }],
     recurring: [{ id: 'r1', title: 'Оренда', amount_kop: 1500000, category_id: 'c-home', frequency: 'monthly', start_date: '2026-11-05', occurrences: 2, next_due: '2027-01-05', remind_days_before: 2, active: true }],
+    planned: [{ id: 'p1', title: 'Подарунки', amount_kop: 200000, category_id: 'c-home', due_date: '2027-01-31' }],
   }
 }
 
@@ -99,7 +100,7 @@ describe('JSON: резервна копія', () => {
   it('експорт → імпорт у порожній акаунт відновлює витрати, категорії, бюджети й регулярні платежі', async () => {
     const file = parseBackupJson(JSON.stringify(sample()))
     const res = await importRows(rowsFromBackup(file), file)
-    expect(res).toEqual({ added: 3, skipped: 0, newCategories: 3, recurring: 1, errors: [] })
+    expect(res).toEqual({ added: 3, skipped: 0, newCategories: 3, recurring: 1, planned: 1, errors: [] })
 
     const back = await fetchBackup()
     const names = new Map(back.categories.map((c) => [c.id, c.name]))
@@ -113,13 +114,14 @@ describe('JSON: резервна копія', () => {
     expect(back.recurring).toHaveLength(1)
     expect(back.recurring![0]).toMatchObject({ title: 'Оренда', occurrences: 2, next_due: '2027-01-05' })
     expect(names.get(back.recurring![0].category_id!)).toBe('Житло')
+    expect(back.planned).toEqual([expect.objectContaining({ title: 'Подарунки', amount_kop: 200000, due_date: '2027-01-31', category_id: back.recurring![0].category_id })])
   })
 
   it('повторний імпорт того ж файлу нічого не дублює', async () => {
     const file = sample()
     await importRows(rowsFromBackup(file), file)
     const again = await importRows(rowsFromBackup(file), file)
-    expect(again).toEqual({ added: 0, skipped: 3, newCategories: 0, recurring: 0, errors: [] })
+    expect(again).toEqual({ added: 0, skipped: 3, newCategories: 0, recurring: 0, planned: 0, errors: [] })
     expect(fake.db.tables.expenses).toHaveLength(3)
     expect(fake.db.tables.budgets).toHaveLength(2)
     expect(fake.db.tables.recurring_payments).toHaveLength(1)

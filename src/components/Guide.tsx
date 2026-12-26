@@ -3,16 +3,17 @@ import { NEWS_DATE, type GuideView } from '../lib/guide'
 import { useSheetDismiss } from '../lib/motion'
 import { Icon, type IconName } from './Icon'
 import type { SidePage } from './SideMenu'
+import type { Tab } from './TabBar'
 import { cn } from './styles'
 import { Button, Modal, Sheet } from './ui'
 
 /** Welcome, tour and «Що нового». What is shown at start is decided in lib/guide.ts; the side panel opens them again. */
-interface Props { view: GuideView; onView: (v: GuideView | null) => void; onAdd: () => void; onOpen: (p: SidePage) => void }
+interface Props { view: GuideView; onView: (v: GuideView | null) => void; onAdd: () => void; onOpen: (p: SidePage) => void; onTab: (t: Tab) => void }
 
-export function Guide({ view, onView, onAdd, onOpen }: Props) {
+export function Guide({ view, onView, onAdd, onOpen, onTab }: Props) {
   if (view === 'tour') return <Tour onClose={() => onView(null)} onAdd={onAdd} />
   if (view === 'welcome') return <Welcome onClose={() => onView(null)} onStart={() => onView('tour')} />
-  return <News onClose={() => onView(null)} onAdd={onAdd} onOpen={onOpen} />
+  return <News onClose={() => onView(null)} onAdd={onAdd} onOpen={onOpen} onTab={onTab} />
 }
 
 function Welcome({ onClose, onStart }: { onClose: () => void; onStart: () => void }) {
@@ -103,14 +104,14 @@ function Tour({ onClose, onAdd }: { onClose: () => void; onAdd: () => void }) {
 
 const newsDate = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(NEWS_DATE))
 
-// Up to three rows; a tap opens `page`, or the new expense form without one. Change NEWS_DATE in lib/guide.ts together with it.
-const NEWS: { icon: IconName; title: string; text: string; page?: SidePage }[] = [
-  { icon: 'split', title: 'Один чек на кілька категорій', text: 'Введіть суму витрати й натисніть «Поділити».' },
-  { icon: 'moon', title: 'Світла й темна тема', text: 'Перемикач в особистому кабінеті.', page: 'account' },
-  { icon: 'bell', title: 'Підсумок тижня щопонеділка', text: 'Прийде сповіщенням. Увімкнути їх можна в «Регулярних платежах».', page: 'recurring' },
+// Up to three rows; a tap opens `page` or `tab`, or the new expense form without one. Change NEWS_DATE in lib/guide.ts together with it.
+const NEWS: { icon: IconName; title: string; text: string; page?: SidePage; tab?: Tab }[] = [
+  { icon: 'calendar', title: 'Заплановані витрати', text: 'Подарунки чи квитки відкладаються з «Можна на день» наперед.', tab: 'budget' },
+  { icon: 'pie', title: 'Прогноз на кінець місяця', text: 'Із 7-го числа в «Підсумках» видно, скільки вийде за такого темпу.', tab: 'summary' },
+  { icon: 'repeat', title: 'Регулярні платежі окремо', text: '«Підсумки» показують, скільки пішло на них, а скільки на решту.', tab: 'summary' },
 ]
 
-function News({ onClose, onAdd, onOpen }: { onClose: () => void; onAdd: () => void; onOpen: (p: SidePage) => void }) {
+function News({ onClose, onAdd, onOpen, onTab }: { onClose: () => void; onAdd: () => void; onOpen: (p: SidePage) => void; onTab: (t: Tab) => void }) {
   const { closing, dismiss } = useSheetDismiss()
   return (
     <Sheet closing={closing} onClose={() => dismiss(onClose)} label="Що нового">
@@ -120,7 +121,7 @@ function News({ onClose, onAdd, onOpen }: { onClose: () => void; onAdd: () => vo
       </div>
       <div className="-mx-2 flex flex-col">
         {NEWS.map((n) => (
-          <button key={n.title} type="button" onClick={() => dismiss(() => { onClose(); if (n.page) onOpen(n.page); else onAdd() })} className="flex items-center gap-3 rounded-2xl p-2 text-left transition-colors active:bg-surface-2">
+          <button key={n.title} type="button" onClick={() => dismiss(() => { onClose(); if (n.page) onOpen(n.page); else if (n.tab) onTab(n.tab); else onAdd() })} className="flex items-center gap-3 rounded-2xl p-2 text-left transition-colors active:bg-surface-2">
             <span className="inline-flex size-11 flex-none items-center justify-center rounded-full bg-accent-soft text-accent"><Icon name={n.icon} /></span>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-[15px] font-semibold">{n.title}</span>

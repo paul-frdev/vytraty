@@ -52,6 +52,15 @@ export const recurringSchema = z.object({
 })
 export type RecurringForm = z.infer<typeof recurringSchema>
 
+/** One-off purchase planned for a date not earlier than `minDate`. */
+export const plannedSchema = (minDate: string) => z.object({
+  title: z.string().trim().min(1, 'Введіть назву.').max(80, 'Назва до 80 символів.'),
+  amount: hryvnias('суму'),
+  categoryId: z.string().nullable(),
+  date: z.string().regex(ISO_DATE, 'Вкажіть дату.').refine((d) => d >= minDate, 'Дата вже минула.').refine((d) => d <= '2100-12-31', 'Завелика дата.'),
+})
+export type PlannedForm = z.infer<ReturnType<typeof plannedSchema>>
+
 function yearAgo() {
   const d = new Date()
   d.setFullYear(d.getFullYear() - 1)

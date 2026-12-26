@@ -52,6 +52,7 @@ export function BackupSection({ onImported }: { onImported: () => void }) {
       if (result.skipped) parts.push(`вже були: ${result.skipped}`)
       if (result.newCategories) parts.push(`нових категорій: ${result.newCategories}`)
       if (result.recurring) parts.push(`регулярних платежів: ${result.recurring}`)
+      if (result.planned) parts.push(`запланованих витрат: ${result.planned}`)
       if (rowErrors.length) parts.push(`не прочитано рядків: ${rowErrors.length} (${rowErrors.slice(0, 3).join('; ')}${rowErrors.length > 3 ? '…' : ''})`)
       setMessage(parts.join(', ') + '.')
       onImported()

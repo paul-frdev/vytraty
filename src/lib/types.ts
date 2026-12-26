@@ -52,6 +52,15 @@ export interface RecurringPayment {
   active: boolean
 }
 
+/** A one-off purchase planned for later: its money is set aside from «Можна на день» until it is bought (migration 0013). */
+export interface PlannedExpense {
+  id: string
+  title: string
+  amount_kop: number
+  category_id: string | null
+  due_date: string // YYYY-MM-DD
+}
+
 export type StoreId = 'silpo' | 'auchan' | 'megamarket'
 
 /** A price found in a store for a watched product (see api/deals.ts). */

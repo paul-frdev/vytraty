@@ -20,6 +20,7 @@ import { Button, Chip, ErrorText, FieldError, Input, Sheet, SheetHead } from './
 interface Props {
   categories: Category[]
   expense?: Expense // set when editing
+  draft?: Pick<Expense, 'amount_kop' | 'category_id' | 'comment'> // a new expense filled in beforehand
   lastCategoryId?: string | null
   onClose: () => void
   onSaved: (saved: ExpenseInput) => void
@@ -29,8 +30,8 @@ interface Props {
 const dateBox = 'flex h-11 items-center gap-1.5 rounded-xl border border-line-strong px-2.5 text-muted has-aria-invalid:border-danger'
 const dateInput = 'border-0 bg-transparent text-sm text-ink outline-none'
 
-export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onSaved, onDeleted }: Props) {
-  const active = categories.filter((c) => !c.archived || c.id === expense?.category_id || expense?.splits?.some((p) => p.category_id === c.id))
+export function ExpenseSheet({ categories, expense, draft, lastCategoryId, onClose, onSaved, onDeleted }: Props) {
+  const active = categories.filter((c) => !c.archived || c.id === (expense ?? draft)?.category_id || expense?.splits?.some((p) => p.category_id === c.id))
   const { closing, dismiss } = useSheetDismiss()
   const close = () => dismiss(onClose)
   const [icon, setIcon] = useState<string | null>(expense?.icon ?? null)
@@ -42,11 +43,11 @@ export function ExpenseSheet({ categories, expense, lastCategoryId, onClose, onS
     resolver: zodResolver(expenseSchema),
     mode: 'onChange',
     defaultValues: {
-      amount: expense ? kopToInput(expense.amount_kop) : '',
-      categoryId: expense?.category_id ?? lastCategoryId ?? null,
+      amount: expense || draft ? kopToInput((expense ?? draft)!.amount_kop) : '',
+      categoryId: (expense ?? draft)?.category_id ?? lastCategoryId ?? null,
       date: expense?.spent_on ?? today(),
       periodEnd: expense?.period_end ?? null,
-      comment: expense?.comment ?? '',
+      comment: (expense ?? draft)?.comment ?? '',
     },
   })
   const [amount, date, periodEnd, pickedCategory] = useWatch({ control, name: ['amount', 'date', 'periodEnd', 'categoryId'] })
