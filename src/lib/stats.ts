@@ -74,10 +74,24 @@ export function budgetStatus(spent: number, budget: Pick<Budget, 'monthly_limit_
   return { pct, level, left: budget.monthly_limit_kop - spent }
 }
 
+type Spent = Pick<Expense, 'amount_kop' | 'category_id' | 'splits'>
+
+/**
+ * Spent against a limit in its own period: the shown month, or this week for a weekly limit.
+ * null for a weekly limit without `week`: another month is shown, or the week is still loading.
+ */
+export function budgetSpent(budget: Pick<Budget, 'category_id' | 'period'>, month: Spent[], week: Spent[] | null): number | null {
+  if (budget.period !== 'week') return spentFor(month, budget.category_id)
+  return week && spentFor(week, budget.category_id)
+}
+
 /** Budgets at or past their warning threshold, fullest first. */
-export function budgetWarnings<B extends Budget>(budgets: B[], expenses: Pick<Expense, 'amount_kop' | 'category_id' | 'splits'>[]): { b: B; pct: number }[] {
+export function budgetWarnings<B extends Budget>(budgets: B[], month: Spent[], week: Spent[] | null): { b: B; pct: number }[] {
   return budgets
-    .map((b) => ({ b, pct: budgetStatus(spentFor(expenses, b.category_id), b).pct }))
+    .flatMap((b) => {
+      const spent = budgetSpent(b, month, week)
+      return spent === null ? [] : [{ b, pct: budgetStatus(spent, b).pct }]
+    })
     .filter(({ b, pct }) => pct >= b.warn_at_percent)
     .sort((a, b) => b.pct - a.pct)
 }

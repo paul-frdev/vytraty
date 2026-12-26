@@ -19,6 +19,19 @@ export function monthTitle(year: number, month: number): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+/** Monday of the week that contains `iso` and the Monday after it, as YYYY-MM-DD. */
+export function weekRange(iso: string): [string, string] {
+  const [y, m, d] = iso.split('-').map(Number)
+  const monday = d - ((new Date(y, m - 1, d).getDay() + 6) % 7)
+  return [toIsoDate(new Date(y, m - 1, monday)), toIsoDate(new Date(y, m - 1, monday + 7))]
+}
+
+/** Days until Sunday, not counting the day itself. */
+export function weekDaysLeft(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number)
+  return (7 - new Date(y, m - 1, d).getDay()) % 7
+}
+
 /** Last day of the month that contains `iso`, as YYYY-MM-DD. */
 export function monthEnd(iso: string): string {
   const [y, m] = iso.split('-').map(Number)

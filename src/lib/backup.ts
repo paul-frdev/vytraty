@@ -17,11 +17,13 @@ export interface BackupFile {
   planned?: PlannedExpense[] // likewise
 }
 
-async function all<T>(table: string, columns: string): Promise<T[]> {
+/** `optional`: a table whose migration may not have been run yet reads as empty. Any other failure must stop the copy, not thin it out. */
+async function all<T>(table: string, columns: string, optional = false): Promise<T[]> {
   const out: T[] = []
   const page = 1000
   for (let from = 0; ; from += page) {
     const { data, error } = await supabase.from(table).select(columns).order('id').range(from, from + page - 1)
+    if (optional && error?.code === 'PGRST205') return []
     if (error) throw new Error(error.message)
     out.push(...((data ?? []) as T[]))
     if (!data || data.length < page) return out
@@ -32,10 +34,9 @@ export async function fetchBackup(): Promise<BackupFile> {
   const [categories, expenses, budgets, recurring, planned] = await Promise.all([
     all<Category>('categories', 'id, name, icon, color, sort_order, archived'),
     all<Expense>('expenses', '*').then((rows) => rows.map(({ id, amount_kop, category_id, spent_on, period_end, comment, icon, splits, created_at }) => ({ id, amount_kop, category_id, spent_on, period_end, comment, created_at, ...(icon ? { icon } : {}), ...(splits?.length ? { splits } : {}) }))),
-    all<Budget>('budgets', 'id, category_id, monthly_limit_kop, warn_at_percent'),
-    // Missing before migration 0005: the backup then simply has no recurring payments.
-    all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS).catch(() => [] as RecurringPayment[]),
-    all<PlannedExpense>('planned_expenses', PLANNED_COLUMNS).catch(() => [] as PlannedExpense[]), // likewise, migration 0013
+    all<Budget>('budgets', '*').then((rows) => rows.map(({ id, category_id, monthly_limit_kop, warn_at_percent, period }) => ({ id, category_id, monthly_limit_kop, warn_at_percent, ...(period === 'week' ? { period } : {}) }))),
+    all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS, true), // migration 0005
+    all<PlannedExpense>('planned_expenses', PLANNED_COLUMNS, true), // migration 0013
   ])
   expenses.sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at))
   return { app: 'vytraty', version: 1, exported_at: new Date().toISOString(), categories, expenses, budgets, recurring, planned }
@@ -185,7 +186,7 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
       const catId = b.category_id === null ? null : catByName.get(srcNames.get(b.category_id) ?? '')?.id
       if (catId === undefined) continue
       if (current.budgets.some((x) => x.category_id === catId)) continue
-      const { error } = await supabase.from('budgets').insert({ category_id: catId, monthly_limit_kop: b.monthly_limit_kop, warn_at_percent: b.warn_at_percent })
+      const { error } = await supabase.from('budgets').insert({ category_id: catId, monthly_limit_kop: b.monthly_limit_kop, warn_at_percent: b.warn_at_percent, ...(b.period === 'week' && catId ? { period: b.period } : {}) })
       if (error) throw new Error(error.message)
     }
   }

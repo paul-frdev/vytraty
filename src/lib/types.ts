@@ -33,9 +33,12 @@ export type ExpenseInput = Pick<Expense, 'amount_kop' | 'category_id' | 'spent_o
 export interface Budget {
   id: string
   category_id: string | null // null = overall monthly limit
-  monthly_limit_kop: number
+  monthly_limit_kop: number // for the whole period: with period 'week' it is a weekly sum
   warn_at_percent: number
+  period?: BudgetPeriod // absent before migration 0014: monthly
 }
+
+export type BudgetPeriod = 'month' | 'week'
 
 export type Frequency = 'weekly' | 'monthly' | 'yearly'
 

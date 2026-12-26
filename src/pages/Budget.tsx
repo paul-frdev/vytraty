@@ -1,22 +1,23 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMemo, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { Icon } from '../components/Icon'
 import { MonthSwitcher } from '../components/MonthSwitcher'
-import { Button, Card, ErrorText, Field, Input, Loading, PageBody, PageHeader, Select, Sheet, SheetHead, Skeleton } from '../components/ui'
+import { Button, Card, Chip, ErrorText, Field, Input, Loading, PageBody, PageHeader, Select, Sheet, SheetHead, Skeleton } from '../components/ui'
 import { cn, overTone, warnTone } from '../components/styles'
 import { deleteBudget, saveBudget } from '../lib/api'
 import { currentYM, monthProgress, sameYM, type YM } from '../lib/month'
+import { today, weekDaysLeft } from '../lib/dates'
 import { formatKop, formatWhole, kopToInput } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
 import { budgetKop, budgetSchema, type BudgetForm } from '../lib/schemas'
 import { PlannedCard } from '../components/PlannedCard'
 import { plannedOnceThisMonth } from '../lib/planned'
 import { plannedThisMonth } from '../lib/recurring'
-import { budgetStatus, budgetWarnings, dailyAllowance, plural, spentFor as spentIn } from '../lib/stats'
+import { budgetSpent, budgetStatus, budgetWarnings, dailyAllowance, plural, spentFor as spentIn } from '../lib/stats'
 import type { Budget as BudgetRow, Category, PlannedExpense, RecurringPayment } from '../lib/types'
-import { useMonthExpenses } from '../lib/useMonthExpenses'
+import { useMonthExpenses, useWeekExpenses } from '../lib/useMonthExpenses'
 import { confirmDialog } from '../lib/confirm'
 
 interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void; onPlannedChanged: () => void; onRecorded: () => void; onOpenMenu: () => void }
@@ -38,7 +39,12 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
   const perCat = budgets.filter((b) => b.category_id !== null).sort((a, b) => (byId.get(a.category_id!)?.sort_order ?? 0) - (byId.get(b.category_id!)?.sort_order ?? 0))
   const free = categories.filter((c) => !c.archived && !budgets.some((b) => b.category_id === c.id))
 
-  const warnings = budgetWarnings(budgets, expenses)
+  // Weekly limits are about this week, so another month only says what they are.
+  const weekOn = sameYM(ym, currentYM()) && budgets.some((b) => b.period === 'week')
+  const weekState = useWeekExpenses(weekOn, reloadKey)
+  const week = weekOn && !weekState.loading && !weekState.error ? weekState.expenses : null
+
+  const warnings = budgetWarnings(budgets, expenses, week)
 
   return (
     <>
@@ -47,17 +53,19 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
       </PageHeader>
       {metaLoading || (loading && expenses.length === 0) ? <BudgetSkeleton /> : (
       <PageBody gap>
-        <ErrorText>{error}</ErrorText>
+        <ErrorText>{error || (weekOn && weekState.error)}</ErrorText>
 
         {warnings.map(({ b, pct }) => {
           const name = b.category_id === null ? 'Загальний бюджет' : byId.get(b.category_id)?.name ?? 'Категорія'
           const over = pct >= 100
+          const weekly = b.period === 'week'
+          const left = weekly ? weekDaysLeft(today()) : daysLeft
           return (
             <div key={b.id} className={cn(notice, over ? overTone : warnTone)} role="status">
               <Icon name="warning" size={20} />
               <span>
-                {name}: {over ? `ліміт перевищено (${pct}%)` : `використано ${pct}% ліміту`}
-                {daysLeft > 0 ? `, а до кінця місяця ще ${daysLeft} ${plural(daysLeft, 'день', 'дні', 'днів')}.` : '.'}
+                {name}: {over ? `${weekly ? 'тижневий ліміт' : 'ліміт'} перевищено (${pct}%)` : `використано ${pct}% ${weekly ? 'тижневого ліміту' : 'ліміту'}`}
+                {left > 0 ? `, а до кінця ${weekly ? 'тижня' : 'місяця'} ще ${left} ${plural(left, 'день', 'дні', 'днів')}.` : '.'}
               </span>
             </div>
           )
@@ -90,7 +98,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
           {perCat.length === 0 && <p className="m-0 px-4 pt-1 pb-3 text-[13px] text-muted">Поки немає. Додайте ліміт для категорії, на якій хочете економити.</p>}
           {perCat.map((b) => (
             <div key={b.id} className="border-b border-line px-4">
-              <BudgetBar title={byId.get(b.category_id!)?.name ?? 'Категорія'} category={byId.get(b.category_id!)} budget={b} spent={spentFor(b.category_id)} onEdit={() => setEditing({ budget: b, categoryId: b.category_id })} />
+              <BudgetBar title={byId.get(b.category_id!)?.name ?? 'Категорія'} category={byId.get(b.category_id!)} budget={b} spent={budgetSpent(b, expenses, week)} month={weekOn && !weekState.error ? undefined : spentFor(b.category_id)} onEdit={() => setEditing({ budget: b, categoryId: b.category_id })} />
             </div>
           ))}
           {free.length > 0 && (
@@ -142,7 +150,21 @@ function BudgetSkeleton() {
 const levelText = { ok: 'text-muted', warn: 'text-amber-700 dark:text-amber-400', over: 'text-danger' }
 const levelFill = { ok: 'bg-accent', warn: 'bg-amber-600', over: 'bg-red-600' }
 
-function BudgetBar({ title, category, budget, spent, big, onEdit }: { title: string; category?: Category; budget: BudgetRow; spent: number; big?: boolean; onEdit: () => void }) {
+function BudgetBar({ title, category, budget, spent, month, big, onEdit }: { title: string; category?: Category; budget: BudgetRow; spent: number | null; month?: number; big?: boolean; onEdit: () => void }) {
+  // A weekly limit whose week is not known: loading, or another month is shown.
+  if (spent === null) {
+    return (
+      <button type="button" className="flex w-full flex-col gap-2 py-3 text-left" onClick={onEdit} aria-label={`${title}. Змінити ліміт`}>
+        <span className="flex items-center gap-2.5 text-sm">
+          {category && <CategoryBadge category={category} size={28} />}
+          <span className="min-w-0 flex-1 font-semibold">{title}</span>
+        </span>
+        {month === undefined
+          ? <Skeleton className="h-4 w-48" />
+          : <span className="flex flex-wrap justify-between gap-2 text-[13px]"><span><b>{formatKop(month)}</b> за місяць</span><span className="text-muted">ліміт {formatKop(budget.monthly_limit_kop)} на тиждень</span></span>}
+      </button>
+    )
+  }
   const { pct, level, left } = budgetStatus(spent, budget)
   return (
     <button type="button" className={cn('flex w-full flex-col gap-2 text-left', big ? 'p-0' : 'py-3')} onClick={onEdit} aria-label={`${title}: ${pct}%. Змінити ліміт`}>
@@ -158,7 +180,7 @@ function BudgetBar({ title, category, budget, spent, big, onEdit }: { title: str
         />
       </span>
       <span className="flex flex-wrap justify-between gap-2 text-[13px]">
-        <span><b>{formatKop(spent)}</b> з {formatKop(budget.monthly_limit_kop)}</span>
+        <span><b>{formatKop(spent)}</b> з {formatKop(budget.monthly_limit_kop)}{budget.period === 'week' && ' цього тижня'}</span>
         <span className={left < 0 ? 'text-amber-700 dark:text-amber-400' : 'text-muted'}>{left < 0 ? `понад ліміт ${formatKop(-left)}` : `залишок ${formatKop(left)}`}</span>
       </span>
     </button>
@@ -194,20 +216,22 @@ function DailyHint({ limit, spent, regular, once, daysLeft }: { limit: number; s
 function BudgetSheet({ title, editing, onClose, onSaved }: { title: string; editing: Editing; onClose: () => void; onSaved: () => void }) {
   const { closing, dismiss } = useSheetDismiss()
   const close = () => dismiss(onClose)
-  const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<BudgetForm>({
+  const { register, control, setValue, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<BudgetForm>({
     resolver: zodResolver(budgetSchema),
     mode: 'onTouched',
     defaultValues: {
       amount: editing.budget ? kopToInput(editing.budget.monthly_limit_kop) : '',
       warnAt: editing.budget?.warn_at_percent ?? 80,
+      period: editing.budget?.period ?? 'month',
     },
   })
+  const period = useWatch({ control, name: 'period' })
 
   async function act(fn: () => Promise<void>) {
     try { await fn(); dismiss(onSaved) } catch (e) { setError('root', { message: (e as Error).message }) }
   }
 
-  const submit = handleSubmit((v) => act(() => saveBudget(editing.budget, editing.categoryId, budgetKop(v.amount), v.warnAt)))
+  const submit = handleSubmit((v) => act(() => saveBudget(editing.budget, editing.categoryId, budgetKop(v.amount), v.warnAt, v.period)))
 
   return (
     <Sheet as="form" closing={closing} onClose={close} label={`Ліміт: ${title}`} onSubmit={submit}>
@@ -218,8 +242,18 @@ function BudgetSheet({ title, editing, onClose, onSaved }: { title: string; edit
           <Button variant="danger-icon" aria-label="Прибрати ліміт" onClick={async () => { if (await confirmDialog({ title: 'Прибрати цей ліміт?', confirmLabel: 'Прибрати', danger: true })) act(() => deleteBudget(editing.budget!.id)) }}><Icon name="trash" /></Button>
         )}
       />
-      <Field label="Ліміт на місяць, ₴" error={errors.amount?.message}>
-        <Input className="h-[52px] text-[22px]" inputMode="decimal" autoFocus placeholder="Наприклад, 5000" aria-invalid={errors.amount ? true : undefined} {...register('amount')} />
+      {/* The overall limit stays monthly: «Можна на день» is counted from it. */}
+      {editing.categoryId !== null && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex gap-2" role="group" aria-label="Період ліміту">
+            <Chip on={period === 'month'} onClick={() => setValue('period', 'month')}>На місяць</Chip>
+            <Chip on={period === 'week'} onClick={() => setValue('period', 'week')}>На тиждень</Chip>
+          </div>
+          {period === 'week' && <span className="text-[13px] text-muted">З понеділка до неділі, щотижня спочатку.</span>}
+        </div>
+      )}
+      <Field label={period === 'week' ? 'Ліміт на тиждень, ₴' : 'Ліміт на місяць, ₴'} error={errors.amount?.message}>
+        <Input className="h-[52px] text-[22px]" inputMode="decimal" autoFocus placeholder={period === 'week' ? 'Наприклад, 1500' : 'Наприклад, 5000'} aria-invalid={errors.amount ? true : undefined} {...register('amount')} />
       </Field>
       <Field label="Попередити, коли витрачено" error={errors.warnAt?.message}>
         <Select {...register('warnAt', { valueAsNumber: true })}>

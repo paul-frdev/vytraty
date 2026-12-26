@@ -37,6 +37,7 @@ const hryvnias = (what: string) =>
 export const budgetSchema = z.object({
   amount: hryvnias('ліміт'),
   warnAt: z.number().int().min(1).max(100),
+  period: z.enum(['month', 'week']),
 })
 export type BudgetForm = z.infer<typeof budgetSchema>
 export const budgetKop = (s: string) => parseAmount(s.replace(/\s/g, '').replace('.', ','))

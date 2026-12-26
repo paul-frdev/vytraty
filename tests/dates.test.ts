@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { dayTitle, firstDaysTitle, monthEnd, monthRange, monthStart, monthTitle, periodTitle, toIsoDate } from '../src/lib/dates'
+import { dayTitle, firstDaysTitle, monthEnd, monthRange, monthStart, monthTitle, periodTitle, toIsoDate, weekDaysLeft, weekRange } from '../src/lib/dates'
 import { compareUpToDay, monthProgress, shiftYM } from '../src/lib/month'
 import { parseDate } from '../src/lib/parse'
 
 afterEach(() => { vi.useRealTimers() })
+
+describe('межі тижня', () => {
+  it('з понеділка до неділі, також через межу місяця й року', () => {
+    for (const d of ['2026-12-28', '2027-01-01', '2027-01-03']) expect(weekRange(d)).toEqual(['2026-12-28', '2027-01-04'])
+    expect(weekRange('2027-01-04')).toEqual(['2027-01-04', '2027-01-11'])
+    expect(weekRange('2026-03-29')).toEqual(['2026-03-23', '2026-03-30']) // the clocks change that Sunday
+  })
+  it('днів до неділі', () => {
+    expect(['2026-12-28', '2027-01-02', '2027-01-03'].map(weekDaysLeft)).toEqual([6, 1, 0])
+  })
+})
 
 describe('межі місяця', () => {
   it('грудень закінчується 1 січня наступного року (кінець не включно)', () => {
