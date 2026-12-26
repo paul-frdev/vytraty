@@ -211,3 +211,19 @@ describe('іконка витрати', () => {
     expect(back.expenses.filter((e) => !e.icon).every((e) => !('icon' in e))).toBe(true)
   })
 })
+
+describe('копія не губить дані мовчки', () => {
+  // Requests start in this order: categories, expenses, budgets, recurring_payments, planned_expenses.
+  it.each([['регулярні платежі', 3], ['плани', 4]])('збій під час читання (%s) зупиняє копію', async (_, before) => {
+    for (let i = 0; i < before; i++) fake.db.passNext()
+    fake.db.failNext({ message: 'permission denied', code: '42501' })
+    await expect(fetchBackup()).rejects.toThrow('permission denied')
+  })
+
+  it('таблиць ще немає (міграції не виконано): копія робиться без них', async () => {
+    for (let i = 0; i < 3; i++) fake.db.passNext()
+    fake.db.failNext({ message: 'no table', code: 'PGRST205' })
+    fake.db.failNext({ message: 'no table', code: 'PGRST205' })
+    await expect(fetchBackup()).resolves.toMatchObject({ recurring: [], planned: [] })
+  })
+})
