@@ -46,11 +46,12 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - D
 
 interface Access { apikey: string; authorization: string }
 
-async function readTable(table: string, userId: string, access: Access): Promise<Row[]> {
+async function readTable(table: string, userId: string, access: Access, optional = false): Promise<Row[]> {
   const rows: Row[] = []
   // Pages by id until an empty one, so that the «Max rows» setting in Supabase cannot cut the copy short.
   for (let after = ''; ;) {
     const res = await fetch(`${supabaseUrl()}/rest/v1/${table}?select=*&user_id=eq.${userId}&order=id&limit=1000${after && `&id=gt.${after}`}`, { headers: { ...access }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    if (optional && res.status === 404) return [] // the table's migration has not been run yet
     if (!res.ok) throw new BackupError(`Не вдалося прочитати дані з бази (${table}, ${res.status}).`)
     const page = (await res.json()) as Row[]
     if (page.length === 0) return rows
@@ -63,7 +64,7 @@ const pick = (columns: string[]) => (row: Row) => Object.fromEntries(columns.map
 
 /** The same file as «Експорт JSON» in the app. */
 async function backupFile(userId: string, access: Access): Promise<string> {
-  const [categories, expenses, budgets, recurring] = await Promise.all(['categories', 'expenses', 'budgets', 'recurring_payments'].map((t) => readTable(t, userId, access)))
+  const [categories, expenses, budgets, recurring, planned] = await Promise.all(['categories', 'expenses', 'budgets', 'recurring_payments', 'planned_expenses'].map((t) => readTable(t, userId, access, t === 'planned_expenses')))
   const expense = pick(['id', 'amount_kop', 'category_id', 'spent_on', 'period_end', 'comment', 'created_at'])
   return JSON.stringify({
     app: 'vytraty',
@@ -75,6 +76,7 @@ async function backupFile(userId: string, access: Access): Promise<string> {
       .map((e) => ({ ...expense(e), ...(e.icon ? { icon: e.icon } : {}), ...(Array.isArray(e.splits) && e.splits.length ? { splits: e.splits } : {}) })),
     budgets: budgets.map(pick(['id', 'category_id', 'monthly_limit_kop', 'warn_at_percent'])),
     recurring: recurring.map(pick(['id', 'title', 'amount_kop', 'category_id', 'frequency', 'start_date', 'occurrences', 'next_due', 'remind_days_before', 'active'])),
+    planned: planned.map(pick(['id', 'title', 'amount_kop', 'category_id', 'due_date'])),
   }, null, 2)
 }
 

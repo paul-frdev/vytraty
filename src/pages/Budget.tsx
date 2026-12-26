@@ -11,19 +11,21 @@ import { currentYM, monthProgress, sameYM, type YM } from '../lib/month'
 import { formatKop, formatWhole, kopToInput } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
 import { budgetKop, budgetSchema, type BudgetForm } from '../lib/schemas'
+import { PlannedCard } from '../components/PlannedCard'
+import { plannedOnceThisMonth } from '../lib/planned'
 import { plannedThisMonth } from '../lib/recurring'
 import { budgetStatus, budgetWarnings, dailyAllowance, plural, spentFor as spentIn } from '../lib/stats'
-import type { Budget as BudgetRow, Category, RecurringPayment } from '../lib/types'
+import type { Budget as BudgetRow, Category, PlannedExpense, RecurringPayment } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { confirmDialog } from '../lib/confirm'
 
-interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; recurring: RecurringPayment[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void; onOpenMenu: () => void }
+interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void; onPlannedChanged: () => void; onRecorded: () => void; onOpenMenu: () => void }
 
 type Editing = { budget?: BudgetRow; categoryId: string | null }
 
 const notice = 'flex animate-rise-in items-start gap-2.5 rounded-[14px] border px-3.5 py-3 text-sm [&>svg]:mt-px [&>svg]:flex-none'
 
-export function Budget({ categories, budgets, metaLoading, recurring, ym, onYmChange, reloadKey, onChanged, onOpenMenu }: Props) {
+export function Budget({ categories, budgets, metaLoading, recurring, planned, ym, onYmChange, reloadKey, onChanged, onPlannedChanged, onRecorded, onOpenMenu }: Props) {
   const { expenses, loading, error } = useMonthExpenses(ym, reloadKey)
   const [editing, setEditing] = useState<Editing | null>(null)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
@@ -65,11 +67,11 @@ export function Budget({ categories, budgets, metaLoading, recurring, ym, onYmCh
           {overall ? (
             <>
               <BudgetBar title="Загальний ліміт" budget={overall} spent={spentFor(null)} big onEdit={() => setEditing({ budget: overall, categoryId: null })} />
-              {!recurring && !error && sameYM(ym, currentYM()) && (
+              {(!recurring || !planned) && !error && sameYM(ym, currentYM()) && (
                 <div className="mt-1 flex w-full flex-col gap-2 border-t border-line pt-3"><Skeleton className="h-4 w-52" /><Skeleton className="h-3 w-64 max-w-full" /></div>
               )}
-              {recurring && !error && sameYM(ym, currentYM()) && (
-                <DailyHint limit={overall.monthly_limit_kop} spent={spentFor(null)} planned={plannedThisMonth(recurring, expenses)} daysLeft={daysLeft + 1} />
+              {recurring && planned && !error && sameYM(ym, currentYM()) && (
+                <DailyHint limit={overall.monthly_limit_kop} spent={spentFor(null)} regular={plannedThisMonth(recurring, expenses)} once={plannedOnceThisMonth(planned)} daysLeft={daysLeft + 1} />
               )}
             </>
           ) : (
@@ -80,6 +82,8 @@ export function Budget({ categories, budgets, metaLoading, recurring, ym, onYmCh
             </div>
           )}
         </Card>
+
+        {sameYM(ym, currentYM()) && <PlannedCard categories={categories} planned={planned} onChanged={onPlannedChanged} onRecorded={onRecorded} />}
 
         <Card as="section">
           <h2 className="m-0 px-4 pt-3.5 pb-1 text-[15px] font-semibold">Ліміти категорій</h2>
@@ -162,10 +166,11 @@ function BudgetBar({ title, category, budget, spent, big, onEdit }: { title: str
 }
 
 /** «Можна 320 ₴ на день»: what is left of the overall limit, spread over the days until the month ends. */
-function DailyHint({ limit, spent, planned, daysLeft }: { limit: number; spent: number; planned: number; daysLeft: number }) {
+function DailyHint({ limit, spent, regular, once, daysLeft }: { limit: number; spent: number; regular: number; once: number; daysLeft: number }) {
   // Over the limit already: the warning above says it.
   if (spent >= limit) return null
-  const { free, perDay } = dailyAllowance(limit, spent, planned, daysLeft)
+  const { free, perDay } = dailyAllowance(limit, spent, regular + once, daysLeft)
+  const what = [regular > 0 && 'регулярні платежі', once > 0 && 'заплановані витрати'].filter(Boolean).join(' і ')
   return (
     <div className="mt-1 flex w-full flex-col gap-0.5 border-t border-line pt-3">
       {free > 0 ? (
@@ -174,12 +179,13 @@ function DailyHint({ limit, spent, planned, daysLeft }: { limit: number; spent: 
         </span>
       ) : (
         <span className="text-[15px] text-amber-700 dark:text-amber-400">
-          {free === 0 ? 'Увесь залишок піде на регулярні платежі' : <>На регулярні платежі не вистачить <span className="whitespace-nowrap">{formatKop(-free)}</span></>}
+          {free === 0 ? `Увесь залишок піде на ${what}` : <>На {what} не вистачить <span className="whitespace-nowrap">{formatKop(-free)}</span></>}
         </span>
       )}
       <span className="text-[13px] text-muted">
         {daysLeft > 1 && `${daysLeft} ${plural(daysLeft, 'день', 'дні', 'днів')} разом із сьогоднішнім. `}
-        {planned > 0 ? `Регулярні платежі до кінця місяця: ${formatKop(planned)}.` : 'Регулярних платежів до кінця місяця немає.'}
+        {regular > 0 ? `Регулярні платежі до кінця місяця: ${formatKop(regular)}.` : 'Регулярних платежів до кінця місяця немає.'}
+        {once > 0 && ` Заплановано: ${formatKop(once)}.`}
       </span>
     </div>
   )

@@ -1,10 +1,10 @@
-import { RECURRING_COLUMNS } from './api'
+import { PLANNED_COLUMNS, RECURRING_COLUMNS } from './api'
 import { supabase } from './supabase'
 import { parseCsv, toCsv } from './csv'
 import { parseDate, parseMoney } from './parse'
 import { CATEGORY_COLORS } from './palette'
 import { MAX_SPLITS } from './splits'
-import type { Budget, Category, Expense, RecurringPayment, Split } from './types'
+import type { Budget, Category, Expense, PlannedExpense, RecurringPayment, Split } from './types'
 
 export interface BackupFile {
   app: 'vytraty'
@@ -14,6 +14,7 @@ export interface BackupFile {
   expenses: Expense[]
   budgets: Budget[]
   recurring?: RecurringPayment[] // since Dec 2026; older files have none
+  planned?: PlannedExpense[] // likewise
 }
 
 async function all<T>(table: string, columns: string): Promise<T[]> {
@@ -28,15 +29,16 @@ async function all<T>(table: string, columns: string): Promise<T[]> {
 }
 
 export async function fetchBackup(): Promise<BackupFile> {
-  const [categories, expenses, budgets, recurring] = await Promise.all([
+  const [categories, expenses, budgets, recurring, planned] = await Promise.all([
     all<Category>('categories', 'id, name, icon, color, sort_order, archived'),
     all<Expense>('expenses', '*').then((rows) => rows.map(({ id, amount_kop, category_id, spent_on, period_end, comment, icon, splits, created_at }) => ({ id, amount_kop, category_id, spent_on, period_end, comment, created_at, ...(icon ? { icon } : {}), ...(splits?.length ? { splits } : {}) }))),
     all<Budget>('budgets', 'id, category_id, monthly_limit_kop, warn_at_percent'),
     // Missing before migration 0005: the backup then simply has no recurring payments.
     all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS).catch(() => [] as RecurringPayment[]),
+    all<PlannedExpense>('planned_expenses', PLANNED_COLUMNS).catch(() => [] as PlannedExpense[]), // likewise, migration 0013
   ])
   expenses.sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at))
-  return { app: 'vytraty', version: 1, exported_at: new Date().toISOString(), categories, expenses, budgets, recurring }
+  return { app: 'vytraty', version: 1, exported_at: new Date().toISOString(), categories, expenses, budgets, recurring, planned }
 }
 
 const csvMoney = (kop: number) => (kop / 100).toFixed(2).replace('.', ',')
@@ -65,7 +67,7 @@ export function download(filename: string, content: string, type: string) {
 
 interface ImportSplit { category: string; amount_kop: number }
 interface ImportRow { spent_on: string; period_end: string | null; amount_kop: number; category: string; comment: string | null; icon?: string | null; splits?: ImportSplit[] }
-export interface ImportResult { added: number; skipped: number; newCategories: number; recurring: number; errors: string[] }
+export interface ImportResult { added: number; skipped: number; newCategories: number; recurring: number; planned: number; errors: string[] }
 
 /** Reads the «Поділ» column; null when it makes no sense for this amount. */
 function parseSplits(text: string, total: number): ImportSplit[] | null {
@@ -209,5 +211,23 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
     }
   }
 
-  return { added: toInsert.length, skipped, newCategories, recurring, errors: [] }
+  // Plans: skip ones already there (same name, amount and date).
+  let planned = 0
+  if (budgetsFrom?.planned?.length) {
+    const srcNames = new Map(budgetsFrom.categories.map((c) => [c.id, c.name.toLowerCase()]))
+    const planKey = (p: PlannedExpense) => [p.title.trim().toLowerCase(), p.amount_kop, p.due_date].join('|')
+    const existingKeys = new Set((await all<PlannedExpense>('planned_expenses', PLANNED_COLUMNS)).map(planKey))
+    for (const p of budgetsFrom.planned) {
+      if (existingKeys.has(planKey(p))) continue
+      existingKeys.add(planKey(p))
+      const { error } = await supabase.from('planned_expenses').insert({
+        title: p.title, amount_kop: p.amount_kop, due_date: p.due_date,
+        category_id: catByName.get(srcNames.get(p.category_id ?? '') ?? '')?.id ?? null,
+      })
+      if (error) throw new Error(error.message)
+      planned++
+    }
+  }
+
+  return { added: toInsert.length, skipped, newCategories, recurring, planned, errors: [] }
 }

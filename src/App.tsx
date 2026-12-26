@@ -4,14 +4,14 @@ import { TabBar, type Tab } from './components/TabBar'
 import { SideDrawer, SideLinks, type SidePage } from './components/SideMenu'
 import { Guide } from './components/Guide'
 import { ConfirmHost } from './components/ConfirmDialog'
-import { listBudgets, listCategories, listRecurring, listUnsorted, listWatch, postDueRecurring } from './lib/api'
+import { listBudgets, listCategories, listPlanned, listRecurring, listUnsorted, listWatch, postDueRecurring } from './lib/api'
 import { currentYM, sameYM, type YM } from './lib/month'
 import { flushPending, isNetworkError, onPendingChange, onSynced, refusedCount } from './lib/offline'
 import { markGuideSeen, pickGuide, type GuideView } from './lib/guide'
 import { readCache, writeCache } from './lib/cache'
 import { openedFromNotification } from './lib/notificationLink'
 import { isConfigured } from './lib/supabase'
-import type { Budget as BudgetRow, Category, Expense, RecurringPayment, WatchItem } from './lib/types'
+import type { Budget as BudgetRow, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from './lib/types'
 import { useSession } from './lib/useSession'
 import { ExpenseListSkeleton } from './components/ExpenseDays'
 import { ChipsSkeleton, Expenses } from './pages/Expenses'
@@ -94,6 +94,14 @@ function Shell({ session }: { session: Session }) {
       .then((r) => { setRecurring(r); writeCache('recurring', r) })
       .catch(() => setRecurring((cur) => cur ?? []))
   }, [])
+  // One-off plans; before migration 0013 there are none.
+  const [planned, setPlanned] = useState<PlannedExpense[] | null>(() => readCache<PlannedExpense[]>('planned') ?? null)
+  const reloadPlanned = useCallback(() => {
+    listPlanned()
+      .then((p) => { setPlanned(p); writeCache('planned', p) })
+      .catch(() => setPlanned((cur) => cur ?? []))
+  }, [])
+  useEffect(() => { reloadPlanned() }, [reloadPlanned])
   // Record recurring charges that are due (in case the daily server run has not happened yet), then load the list.
   // Errors are ignored here: before migration 0005 the feature is simply absent.
   const postDue = useCallback(() => {
@@ -175,10 +183,11 @@ function Shell({ session }: { session: Session }) {
       flushPending().catch(showError)
       setDataVersion((v) => v + 1)
       postDue()
+      reloadPlanned()
     }
     document.addEventListener('visibilitychange', refresh)
     return () => document.removeEventListener('visibilitychange', refresh)
-  }, [postDue, showError])
+  }, [postDue, reloadPlanned, showError])
 
   // Reload after queued changes reach the server; count the ones it refused for the banner.
   const [refused, setRefused] = useState(refusedCount)
@@ -195,18 +204,18 @@ function Shell({ session }: { session: Session }) {
         {sidePage === 'recurring' && <Recurring categories={categories} catsLoading={!catsLoaded} recurring={recurring} onBack={closeSidePage} onChanged={reloadRecurring} onPosted={bump} />}
         {sidePage === 'deals' && <Deals onBack={closeSidePage} onChanged={setWatch} />}
         {!sidePage && (showUnsorted ? <Unsorted categories={categories} catsLoading={!catsLoaded} reloadKey={dataVersion} onBack={() => setShowUnsorted(false)} onSaved={bump} /> : <>
-        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} onOpenRecurring={openRecurring} onRecurringChanged={reloadRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} onOpenMenu={openMenu} addRequested={addRequested} onAddOpened={addOpened} />}
+        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} planned={planned} onOpenRecurring={openRecurring} onRecurringChanged={reloadRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} onOpenMenu={openMenu} addRequested={addRequested} onAddOpened={addOpened} />}
         {tab === 'summary' && summaryCategory && <CategoryDetail categoryId={summaryCategory} categories={categories} catsLoading={!catsLoaded} recurring={recurring} onRecurringChanged={reloadRecurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onBack={() => setSummaryCategory(null)} onSaved={bump} onOpenUnsorted={openUnsorted} />}
-        {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} onOpenMenu={openMenu} />}
-        {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} onOpenMenu={openMenu} />}
-        {tab === 'settings' && <Settings session={session} categories={categories} catsLoading={!catsLoaded} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); bump() }} onOpenMenu={openMenu} />}
+        {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} budgets={budgets} recurring={recurring} planned={planned} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} onOpenMenu={openMenu} />}
+        {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} planned={planned} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} onPlannedChanged={reloadPlanned} onRecorded={bump} onOpenMenu={openMenu} />}
+        {tab === 'settings' && <Settings session={session} categories={categories} catsLoading={!catsLoaded} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); reloadRecurring(); reloadPlanned(); bump() }} onOpenMenu={openMenu} />}
         </>)}
       </div>
       <TabBar tab={sidePage ? null : tab} onChange={changeTab}>
         <SideLinks session={session} page={sidePage} onOpen={openSidePage} onTour={openTour} onNews={openNews} />
       </TabBar>
       {menuOpen && <SideDrawer session={session} page={sidePage} onOpen={openSidePage} recurring={recurring} watch={watch} onClose={() => setMenuOpen(false)} onTour={openTour} onNews={openNews} />}
-      {guide && !metaLoading && <Guide view={guide} onView={changeGuide} onAdd={requestAdd} onOpen={openSidePage} />}
+      {guide && !metaLoading && <Guide view={guide} onView={changeGuide} onAdd={requestAdd} onOpen={openSidePage} onTab={changeTab} />}
       <ConfirmHost />
     </div>
   )

@@ -53,5 +53,12 @@ export function dayTitle(iso: string): string {
   if (iso === toIsoDate(t)) return `Сьогодні, ${dayFmt.format(date)}`
   if (iso === toIsoDate(y1)) return `Вчора, ${dayFmt.format(date)}`
   // Another year gets its year (search «за весь час» shows several years).
-  return y === t.getFullYear() ? dayFmt.format(date) : dayYearFmt.format(date).replace(/\s*р\.$/, '')
+  return dateTitle(iso)
+}
+
+/** "31 грудня", with the year when it is not this one. */
+export function dateTitle(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const date = new Date(y, m - 1, d)
+  return y === new Date().getFullYear() ? dayFmt.format(date) : dayYearFmt.format(date).replace(/\s*р\.$/, '')
 }

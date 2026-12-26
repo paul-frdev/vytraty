@@ -37,6 +37,7 @@ async function server(input: string, init: RequestInit = {}): Promise<Response> 
   if (url.host === 'db.example') {
     if (url.pathname === '/auth/v1/user') return auth === 'Bearer my-session' ? reply({ id: ME, email: 'Me@example.com' }) : auth === 'Bearer other-session' ? reply({ id: OTHER, email: 'other@example.com' }) : reply({}, 401)
     if (url.pathname === '/auth/v1/admin/users') return auth === 'Bearer service' ? reply({ users: url.searchParams.get('page') === '1' ? [{ id: OTHER, email: 'other@example.com' }, { id: ME, email: 'me@example.com' }] : [] }) : reply({}, 401)
+    if (!(url.pathname.replace('/rest/v1/', '') in tables)) return reply({ code: 'PGRST205' }, 404) // a migration not run yet
     const after = url.searchParams.get('id')?.replace('gt.', '') ?? ''
     const rows = (tables[url.pathname.replace('/rest/v1/', '')] ?? [])
       .filter((r) => auth === 'Bearer service' || (auth === 'Bearer my-session' && r.user_id === ME))
@@ -82,6 +83,7 @@ beforeEach(() => {
       { ...common, id: 'e3', amount_kop: 1500000, category_id: 'c1', spent_on: '2026-12-01', period_end: '2026-12-31', comment: 'Оренда «дім»\n☕', icon: '🏠', recurring_id: 'r1' },
     ],
     budgets: [{ ...common, id: 'b1', category_id: 'c2', monthly_limit_kop: 50000, warn_at_percent: 80 }],
+    planned_expenses: [{ ...common, id: 'p1', title: 'Подарунки', amount_kop: 200000, category_id: 'c1', due_date: '2026-12-31' }],
     recurring_payments: [{ ...common, id: 'r1', title: 'Оренда', amount_kop: 1500000, category_id: 'c1', frequency: 'monthly', start_date: '2026-12-01', occurrences: 1, next_due: '2027-01-01', remind_days_before: 2, reminded_for: null, active: true }],
     push_subscriptions: [{ ...common, id: 'p1', endpoint: 'https://push', p256dh: 'k', auth: 'a' }],
   }
@@ -138,6 +140,7 @@ describe('автоматична копія: щоденний запуск', () 
     expect(back.expenses.flatMap((e) => e.splits ?? []).map((p) => [name(p.category_id), p.amount_kop])).toEqual([['Подарунки', 300]])
     expect(back.budgets.map((b) => [name(b.category_id), b.monthly_limit_kop])).toEqual([['Подарунки', 50000]])
     expect(back.recurring).toMatchObject([{ title: 'Оренда', occurrences: 1, next_due: '2027-01-01' }])
+    expect(back.planned).toMatchObject([{ title: 'Подарунки', amount_kop: 200000, due_date: '2026-12-31' }])
   })
 
   it('нова копія лише через 7 днів, попередні залишаються', async () => {
@@ -206,5 +209,15 @@ describe('автоматична копія: запит із застосунк�
     expect((await post('run')).status).toBe(200)
     expect(files.size).toBe(1)
     expect(parseBackupJson([...files.values()][0].toString()).expenses).toHaveLength(2)
+  })
+
+  it('до міграції 0013 копія робиться без планів, а без інших таблиць не робиться', async () => {
+    delete tables.planned_expenses
+    expect((await cron()).status).toBe(200)
+    expect(writes()).toHaveLength(1)
+    files.clear()
+    delete tables.budgets
+    expect((await cron()).status).not.toBe(200)
+    expect(writes()).toHaveLength(1)
   })
 })

@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Budget, Category, Expense, RecurringPayment, WatchItem } from './types'
+import type { Budget, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from './types'
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -108,6 +108,30 @@ export async function updateRecurring(id: string, patch: Partial<Omit<RecurringP
 
 export async function deleteRecurring(id: string): Promise<void> {
   check(await supabase.from('recurring_payments').delete().eq('id', id))
+}
+
+export const PLANNED_COLUMNS = 'id, title, amount_kop, category_id, due_date'
+
+/** Before migration 0013 there is no table; the person should see what to do, not PostgREST's words. */
+function checkPlanned<T>(res: { data: T | null; error: { message: string; code?: string } | null }): T {
+  if (res.error?.code === 'PGRST205') throw new Error('Плани ще не налаштовано: виконайте supabase/migrations/0013_planned_expenses.sql у Supabase → SQL Editor.')
+  return check(res)
+}
+
+export async function listPlanned(): Promise<PlannedExpense[]> {
+  return checkPlanned(await supabase.from('planned_expenses').select(PLANNED_COLUMNS).order('due_date').order('title'))
+}
+
+export async function insertPlanned(row: Omit<PlannedExpense, 'id'>): Promise<void> {
+  checkPlanned(await supabase.from('planned_expenses').insert(row))
+}
+
+export async function updatePlanned(id: string, row: Omit<PlannedExpense, 'id'>): Promise<void> {
+  checkPlanned(await supabase.from('planned_expenses').update(row).eq('id', id))
+}
+
+export async function deletePlanned(id: string): Promise<void> {
+  checkPlanned(await supabase.from('planned_expenses').delete().eq('id', id))
 }
 
 /** Records every recurring charge that is due (today by Kyiv time or missed). Returns how many expenses were added. */

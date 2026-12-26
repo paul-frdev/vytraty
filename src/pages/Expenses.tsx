@@ -9,20 +9,21 @@ import { currentYM, monthProgress, type YM } from '../lib/month'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 import { formatKop, formatWhole } from '../lib/money'
 import { useCountUp } from '../lib/motion'
-import type { Budget, Category, Expense, RecurringPayment, WatchItem } from '../lib/types'
+import type { Budget, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from '../lib/types'
 import { DealsCard } from '../components/DealsCard'
 import { UnsortedCard } from '../components/UnsortedCard'
 import { otherCategory } from '../lib/unsorted'
 import { dueLabel, plannedThisMonth, upcoming } from '../lib/recurring'
 import { partsIn, portions } from '../lib/splits'
+import { plannedOnceThisMonth } from '../lib/planned'
 import { budgetStatus, dailyAllowance, spentFor, totalKop } from '../lib/stats'
 import { withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
 
-interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void; onOpenMenu: () => void; addRequested: boolean; onAddOpened: () => void }
+interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void; onOpenMenu: () => void; addRequested: boolean; onAddOpened: () => void }
 
-export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, onOpenRecurring, onRecurringChanged, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted, onOpenMenu, addRequested, onAddOpened }: Props) {
+export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, planned, onOpenRecurring, onRecurringChanged, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted, onOpenMenu, addRequested, onAddOpened }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [allTime, setAllTime] = useState(false)
@@ -72,10 +73,10 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
   // «Можна … на день» under the month total: needs an overall limit; hidden once nothing is left (the budget warning says it).
   const overall = budgets.find((b) => b.category_id === null)
   const { days: monthDays, passed } = monthProgress(ym)
-  const perDay = overall && recurring && isCurrentMonth && !loading && !error
-    ? dailyAllowance(overall.monthly_limit_kop, totalKop(expenses), plannedThisMonth(recurring, expenses), monthDays - passed + 1).perDay
+  const perDay = overall && recurring && planned && isCurrentMonth && !loading && !error
+    ? dailyAllowance(overall.monthly_limit_kop, totalKop(expenses), plannedThisMonth(recurring, expenses) + plannedOnceThisMonth(planned), monthDays - passed + 1).perDay
     : 0
-  const perDayLoading = overall && isCurrentMonth && !error && (loading || !recurring)
+  const perDayLoading = overall && isCurrentMonth && !error && (loading || !recurring || !planned)
 
   return (
     <>

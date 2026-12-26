@@ -5,17 +5,19 @@ import { MonthDiff } from '../components/MonthDiff'
 import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Card, ErrorText, Loading, PageBody, PageHeader, Skeleton } from '../components/ui'
 import { cn, diffTone } from '../components/styles'
-import { compareUpToDay, shiftYM, type YM } from '../lib/month'
-import { formatKop } from '../lib/money'
+import { compareUpToDay, currentYM, monthProgress, sameYM, shiftYM, type YM } from '../lib/month'
+import { formatKop, formatWhole } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import { categoryColor } from '../lib/palette'
-import { byCategory, totalKop, upToDay } from '../lib/stats'
-import type { Category } from '../lib/types'
+import { plannedOnceThisMonth } from '../lib/planned'
+import { plannedThisMonth } from '../lib/recurring'
+import { byCategory, FORECAST_FROM_DAY, forecastMonth, splitRecurring, totalKop, upToDay } from '../lib/stats'
+import type { Budget, Category, PlannedExpense, RecurringPayment } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
-interface Props { categories: Category[]; catsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onOpenCategory: (id: string) => void; onOpenMenu: () => void }
+interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onOpenCategory: (id: string) => void; onOpenMenu: () => void }
 
-export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, onOpenCategory, onOpenMenu }: Props) {
+export function Summary({ categories, catsLoading, budgets, recurring, planned, ym, onYmChange, reloadKey, onOpenCategory, onOpenMenu }: Props) {
   const cur = useMonthExpenses(ym, reloadKey)
   const prev = useMonthExpenses(shiftYM(ym, -1), reloadKey)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
@@ -35,6 +37,13 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, on
     .sort((a, b) => b.value - a.value)
 
   const loading = cur.loading || prev.loading
+  const parts = splitRecurring(cur.expenses)
+  const { days, passed } = monthProgress(ym)
+  const forecastable = sameYM(ym, currentYM()) && !cur.error && passed >= FORECAST_FROM_DAY && passed < days
+  const forecast = forecastable && !cur.loading && recurring && planned
+    ? forecastMonth(cur.expenses, passed, days, plannedThisMonth(recurring, cur.expenses) + plannedOnceThisMonth(planned))
+    : null
+  const limit = budgets.find((b) => b.category_id === null)?.monthly_limit_kop
   const shownTotal = useCountUp(total)
 
   return (
@@ -50,6 +59,14 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, on
           <span className="text-[32px] font-bold">{formatKop(shownTotal)}</span>
           {loading && <Skeleton className="h-4 w-64 max-w-full" />}
           {!loading && <MonthDiff ym={ym} expenses={cur.expenses} prevExpenses={prev.expenses} />}
+          {!cur.loading && parts.recurring > 0 && (
+            <dl className="mt-2 mb-0 grid w-full grid-cols-2 gap-3 border-t border-line pt-3">
+              <Part label="Регулярні платежі" kop={parts.recurring} />
+              <Part label="Решта витрат" kop={parts.rest} />
+            </dl>
+          )}
+          {forecastable && (cur.loading || !recurring || !planned) && <Skeleton className="mt-2 h-4 w-56 max-w-full" />}
+          {forecast !== null && <Forecast kop={forecast} limit={limit} />}
         </Card>
 
         <Card as="section" padded>
@@ -94,6 +111,29 @@ export function Summary({ categories, catsLoading, ym, onYmChange, reloadKey, on
       </PageBody>
       )}
     </>
+  )
+}
+
+function Part({ label, kop }: { label: string; kop: number }) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <dt className="text-[13px] text-muted">{label}</dt>
+      <dd className="m-0 text-[17px] font-semibold">{formatKop(kop)}</dd>
+    </div>
+  )
+}
+
+/** Where the month is heading, to the nearest hundred hryvnias, since it is a guess. */
+function Forecast({ kop, limit }: { kop: number; limit?: number }) {
+  const about = Math.round(kop / 10_000) * 10_000
+  const over = limit === undefined ? 0 : about - limit
+  return (
+    <div className="mt-2 flex w-full flex-col gap-0.5 border-t border-line pt-3">
+      <span className="text-[15px]">До кінця місяця вийде близько <b className="whitespace-nowrap">{formatWhole(about)}</b></span>
+      <span className={cn('text-[13px]', over > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-muted')}>
+        Якщо витрачати в такому ж темпі.{limit !== undefined && (over > 0 ? ` Це на ${formatWhole(over)} більше за ліміт.` : ' Це в межах ліміту.')}
+      </span>
+    </div>
   )
 }
 

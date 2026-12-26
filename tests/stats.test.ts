@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetStatus, budgetWarnings, byCategory, compareMonths, dailyAllowance, NO_CATEGORY, plural, spentFor, totalKop, upToDay } from '../src/lib/stats'
+import { budgetStatus, budgetWarnings, byCategory, compareMonths, dailyAllowance, forecastMonth, NO_CATEGORY, plural, spentFor, splitRecurring, totalKop, upToDay } from '../src/lib/stats'
 import type { Budget } from '../src/lib/types'
 
 const e = (amount_kop: number, category_id: string | null) => ({ amount_kop, category_id })
@@ -78,5 +78,32 @@ describe('скільки можна на день', () => {
 describe('plural', () => {
   it.each([[1, 'день'], [2, 'дні'], [4, 'дні'], [5, 'днів'], [11, 'днів'], [12, 'днів'], [14, 'днів'], [21, 'день'], [22, 'дні'], [25, 'днів'], [111, 'днів']])('%i %s', (n, word) => {
     expect(plural(n, 'день', 'дні', 'днів')).toBe(word)
+  })
+})
+
+describe('регулярні платежі окремо від решти', () => {
+  it('рахує записане з платежів і все інше', () => {
+    expect(splitRecurring([{ amount_kop: 900000, recurring_id: 'r' }, { amount_kop: 5000 }, { amount_kop: 7000, recurring_id: null }])).toEqual({ recurring: 900000, rest: 12000 })
+    expect(splitRecurring([])).toEqual({ recurring: 0, rest: 0 })
+  })
+})
+
+describe('прогноз на кінець місяця', () => {
+  const daily = Array.from({ length: 10 }, () => ({ amount_kop: 10000 }))
+
+  it('продовжує звичайний темп і додає ще не списане', () => {
+    expect(forecastMonth(daily, 10, 30, 0)).toBe(300000)
+    expect(forecastMonth(daily, 10, 30, 50000)).toBe(350000)
+  })
+  it('регулярні платежі, оренда за період і велика разова покупка рахуються один раз', () => {
+    expect(forecastMonth([...daily, { amount_kop: 900000, recurring_id: 'r' }], 10, 30, 0)).toBe(1200000)
+    expect(forecastMonth([...daily, { amount_kop: 900000, period_end: '2027-01-31' }], 10, 30, 0)).toBe(1200000)
+    expect(forecastMonth([...daily, { amount_kop: 1400000 }], 10, 30, 0)).toBe(1700000)
+  })
+  it('мовчить на початку місяця, в останній день і без звичайних витрат', () => {
+    expect(forecastMonth(daily, 6, 30, 0)).toBeNull()
+    expect(forecastMonth(daily, 7, 30, 0)).not.toBeNull()
+    expect(forecastMonth(daily, 30, 30, 0)).toBeNull()
+    expect(forecastMonth([{ amount_kop: 900000, recurring_id: 'r' }], 10, 30, 0)).toBeNull()
   })
 })
