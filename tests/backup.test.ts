@@ -24,7 +24,7 @@ function sample(): BackupFile {
       exp('e2', '2026-12-05', 1500000, 'c-home', 'Оренда\nгрудень', '2026-12-31'),
       exp('e3', '2026-12-31', 99, null, null),
     ],
-    budgets: [{ id: 'b1', category_id: null, monthly_limit_kop: 3000000, warn_at_percent: 80 }, { id: 'b2', category_id: 'c-food', monthly_limit_kop: 800000, warn_at_percent: 90 }],
+    budgets: [{ id: 'b1', category_id: null, monthly_limit_kop: 3000000, warn_at_percent: 80 }, { id: 'b2', category_id: 'c-food', monthly_limit_kop: 800000, warn_at_percent: 90, period: 'week' }],
     recurring: [{ id: 'r1', title: 'Оренда', amount_kop: 1500000, category_id: 'c-home', frequency: 'monthly', start_date: '2026-11-05', occurrences: 2, next_due: '2027-01-05', remind_days_before: 2, active: true }],
     planned: [{ id: 'p1', title: 'Подарунки', amount_kop: 200000, category_id: 'c-home', due_date: '2027-01-31' }],
   }
@@ -110,7 +110,7 @@ describe('JSON: резервна копія', () => {
       ['2026-12-05', 1500000, 'Житло', 'Оренда\nгрудень', '2026-12-31'],
       ['2026-12-31', 99, 'Інше', null, null],
     ])
-    expect(back.budgets.map((b) => [b.category_id && names.get(b.category_id), b.monthly_limit_kop, b.warn_at_percent])).toEqual([[null, 3000000, 80], ['Їжа', 800000, 90]])
+    expect(back.budgets.map((b) => [b.category_id && names.get(b.category_id), b.monthly_limit_kop, b.warn_at_percent, b.period])).toEqual([[null, 3000000, 80, undefined], ['Їжа', 800000, 90, 'week']])
     expect(back.recurring).toHaveLength(1)
     expect(back.recurring![0]).toMatchObject({ title: 'Оренда', occurrences: 2, next_due: '2027-01-05' })
     expect(names.get(back.recurring![0].category_id!)).toBe('Житло')

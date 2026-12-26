@@ -29,6 +29,7 @@ export function writeCache(key: string, value: unknown): void {
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value))
     if (key.startsWith('month.')) pruneMonths()
+    if (key.startsWith('week.')) pruneWeeks(key)
   } catch {
     // Storage full or blocked: the cache is only a convenience.
   }
@@ -38,6 +39,11 @@ export function writeCache(key: string, value: unknown): void {
 function pruneMonths() {
   const months = Object.keys(localStorage).filter((k) => k.startsWith(PREFIX + 'month.')).sort()
   for (const k of months.slice(0, Math.max(0, months.length - MONTHS_KEPT))) localStorage.removeItem(k)
+}
+
+/** Only the current week is ever shown. */
+function pruneWeeks(current: string) {
+  for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX + 'week.') && k !== PREFIX + current) localStorage.removeItem(k)
 }
 
 const OWNER_KEY = 'vytraty.owner'

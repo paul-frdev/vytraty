@@ -35,6 +35,7 @@
 | `0011_expense_splits.sql` | поділ чека на категорії |
 | `0012_account_limits.sql` | межі на акаунт (довжина текстів, кількість записів), категорії й платежі лише свого акаунта |
 | `0013_planned_expenses.sql` | заплановані разові витрати |
+| `0014_weekly_limits.sql` | ліміт категорії на тиждень |
 
 3. Скопіюйте `.env.example` у `.env.local` і вставте URL та anon key з Project Settings → API.
 

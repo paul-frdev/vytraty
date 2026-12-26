@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Budget, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from './types'
+import type { Budget, BudgetPeriod, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from './types'
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -59,14 +59,19 @@ export async function listUnsorted(otherId: string | undefined): Promise<Expense
 }
 
 export async function listBudgets(): Promise<Budget[]> {
-  return check(await supabase.from('budgets').select('id, category_id, monthly_limit_kop, warn_at_percent'))
+  return check(await supabase.from('budgets').select('*')) // '*': `period` exists only after migration 0014
 }
 
 /** Creates or updates the budget for one scope (a category, or overall when categoryId is null). */
-export async function saveBudget(existing: Budget | undefined, categoryId: string | null, limitKop: number, warnAt: number): Promise<void> {
-  const row = { category_id: categoryId, monthly_limit_kop: limitKop, warn_at_percent: warnAt }
-  if (existing) check(await supabase.from('budgets').update(row).eq('id', existing.id))
-  else check(await supabase.from('budgets').insert(row))
+export async function saveBudget(existing: Budget | undefined, categoryId: string | null, limitKop: number, warnAt: number, period: BudgetPeriod): Promise<void> {
+  const row = {
+    category_id: categoryId, monthly_limit_kop: limitKop, warn_at_percent: warnAt,
+    // Sent only when it matters, so monthly limits can be saved before migration 0014.
+    ...(period === 'week' || existing?.period ? { period } : {}),
+  }
+  const res = existing ? await supabase.from('budgets').update(row).eq('id', existing.id) : await supabase.from('budgets').insert(row)
+  if (res.error?.code === 'PGRST204') throw new Error('Тижневі ліміти ще не налаштовано: виконайте supabase/migrations/0014_weekly_limits.sql у Supabase → SQL Editor.')
+  check(res)
 }
 
 export async function deleteBudget(id: string): Promise<void> {

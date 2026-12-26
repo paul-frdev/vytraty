@@ -6,7 +6,7 @@ import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Chip, ErrorText, PageBody, PageHeader, Skeleton } from '../components/ui'
 import { cn, overTone, warnTone } from '../components/styles'
 import { currentYM, monthProgress, type YM } from '../lib/month'
-import { useMonthExpenses } from '../lib/useMonthExpenses'
+import { useMonthExpenses, useWeekExpenses } from '../lib/useMonthExpenses'
 import { formatKop, formatWhole } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import type { Budget, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from '../lib/types'
@@ -16,7 +16,7 @@ import { otherCategory } from '../lib/unsorted'
 import { dueLabel, plannedThisMonth, upcoming } from '../lib/recurring'
 import { partsIn, portions } from '../lib/splits'
 import { plannedOnceThisMonth } from '../lib/planned'
-import { budgetStatus, dailyAllowance, spentFor, totalKop } from '../lib/stats'
+import { budgetWarnings, dailyAllowance, totalKop } from '../lib/stats'
 import { withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
@@ -56,7 +56,6 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
   const visibleTotal = visible.reduce((s, e) => s + e.amount_kop, 0)
 
   const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => portions(e).has(c.id)))
-  const alerts = budgetAlerts(budgets, expenses, byId)
   const editor = useExpenseEditor({ categories, lastCategoryId: expenses[0]?.category_id ?? null, recurring, onSaved, onRecurringChanged })
   // A tour or a news item can ask for the empty form.
   const openForm = useRef(editor.open)
@@ -69,6 +68,13 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
   const soon = upcoming(recurring ?? [])
   const now = currentYM()
   const isCurrentMonth = ym.y === now.y && ym.m === now.m
+  const weekOn = isCurrentMonth && budgets.some((b) => b.period === 'week')
+  const week = useWeekExpenses(weekOn, dataVersion)
+  const alerts = budgetWarnings(budgets, expenses, weekOn && !week.loading && !week.error ? week.expenses : null).map(({ b, pct }) => ({
+    label: b.category_id === null ? 'Загальний бюджет' : (byId.get(b.category_id)?.name ?? 'Категорія') + (b.period === 'week' ? ' за тиждень' : ''),
+    pct,
+    over: pct >= 100,
+  }))
 
   // «Можна … на день» under the month total: needs an overall limit; hidden once nothing is left (the budget warning says it).
   const overall = budgets.find((b) => b.category_id === null)
@@ -167,15 +173,4 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
 /** Placeholder for the category filter pills. */
 export function ChipsSkeleton() {
   return [80, 64, 72, 88].map((w) => <Skeleton key={w} className="h-9 flex-none rounded-full" style={{ width: w }} />)
-}
-
-function budgetAlerts(budgets: Budget[], expenses: Expense[], byId: Map<string, Category>) {
-  return budgets
-    .map((b) => {
-      const { pct } = budgetStatus(spentFor(expenses, b.category_id), b)
-      const label = b.category_id === null ? 'Загальний бюджет' : byId.get(b.category_id)?.name ?? 'Категорія'
-      return { label, pct, over: pct >= 100, warn: pct >= b.warn_at_percent }
-    })
-    .filter((a) => a.warn)
-    .sort((a, b) => b.pct - a.pct)
 }

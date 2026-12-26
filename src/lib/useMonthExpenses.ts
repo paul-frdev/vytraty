@@ -1,37 +1,48 @@
 import { useEffect, useMemo, useState } from 'react'
 import { listExpenses } from './api'
 import { readCache, writeCache } from './cache'
-import { monthRange } from './dates'
+import { monthRange, today, weekRange } from './dates'
 import type { YM } from './month'
 import { isNetworkError, onPendingChange, withPending } from './offline'
 import type { Expense } from './types'
 
 const cacheKey = ({ y, m }: YM) => `month.${y}-${String(m + 1).padStart(2, '0')}`
 
+/** Loads one month of expenses; bump `reloadKey` to refetch. */
+export function useMonthExpenses(ym: YM, reloadKey = 0) {
+  const [from, to] = monthRange(ym.y, ym.m)
+  return useExpenses(cacheKey(ym), from, to, reloadKey, true)
+}
+
+/** This week, Monday to Sunday: it can begin in the month before or end in the next one. Not requested unless `enabled`. */
+export function useWeekExpenses(enabled: boolean, reloadKey = 0) {
+  const [from, to] = weekRange(today())
+  return useExpenses(`week.${from}`, from, to, reloadKey, enabled)
+}
+
 /**
- * Loads one month of expenses; bump `reloadKey` to refetch.
+ * Expenses dated from `from` up to, not including, `to`.
  * The last copy saved on the device is shown at once and while offline.
  */
-export function useMonthExpenses(ym: YM, reloadKey = 0) {
-  const monthKey = cacheKey(ym)
-  const [state, setState] = useState<{ month: string; rows: Expense[] | undefined; loaded: string; error: string }>(
-    () => ({ month: monthKey, rows: readCache<Expense[]>(monthKey), loaded: '', error: '' }),
+function useExpenses(rangeKey: string, from: string, to: string, reloadKey: number, enabled: boolean) {
+  const [state, setState] = useState<{ range: string; rows: Expense[] | undefined; loaded: string; error: string }>(
+    () => ({ range: rangeKey, rows: readCache<Expense[]>(rangeKey), loaded: '', error: '' }),
   )
   const [pendingTick, setPendingTick] = useState(0)
-  const key = `${monthKey}-${reloadKey}`
+  const key = `${rangeKey}-${reloadKey}`
 
   // Switching month: show that month's saved copy right away (render-time reset, no flash of the old month).
-  if (state.month !== monthKey) setState({ month: monthKey, rows: readCache<Expense[]>(monthKey), loaded: '', error: '' })
+  if (state.range !== rangeKey) setState({ range: rangeKey, rows: readCache<Expense[]>(rangeKey), loaded: '', error: '' })
 
   useEffect(() => onPendingChange(() => setPendingTick((t) => t + 1)), [])
 
   useEffect(() => {
+    if (!enabled) return
     let cancelled = false
-    const [from, to] = monthRange(ym.y, ym.m)
     listExpenses(from, to)
       .then((rows) => {
-        writeCache(monthKey, rows)
-        if (!cancelled) setState({ month: monthKey, rows, loaded: key, error: '' })
+        writeCache(rangeKey, rows)
+        if (!cancelled) setState({ range: rangeKey, rows, loaded: key, error: '' })
       })
       .catch((e: Error) => {
         if (cancelled) return
@@ -40,14 +51,13 @@ export function useMonthExpenses(ym: YM, reloadKey = 0) {
         setState((s) => ({ ...s, rows: s.rows ?? (offline ? [] : undefined), loaded: key, error: offline ? '' : e.message }))
       })
     return () => { cancelled = true }
-  }, [ym.y, ym.m, monthKey, key])
+  }, [from, to, rangeKey, key, enabled])
 
-  const server = state.month === monthKey ? state.rows : undefined
+  const server = state.range === rangeKey ? state.rows : undefined
   const expenses = useMemo(() => {
     void pendingTick
-    const [from, to] = monthRange(ym.y, ym.m)
     return withPending(server ?? [], from, to)
-  }, [server, pendingTick, ym.y, ym.m])
+  }, [server, pendingTick, from, to])
 
   // `loading` is only true when there is nothing to show yet, so the saved copy replaces the skeleton.
   return { expenses, loading: server === undefined && state.loaded !== key, error: state.error }

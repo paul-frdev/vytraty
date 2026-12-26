@@ -82,7 +82,7 @@ beforeEach(() => {
       { ...common, id: 'e0', user_id: OTHER, amount_kop: 777, category_id: 'c9', spent_on: '2026-12-03', period_end: null, comment: 'Чуже', icon: null, recurring_id: null },
       { ...common, id: 'e3', amount_kop: 1500000, category_id: 'c1', spent_on: '2026-12-01', period_end: '2026-12-31', comment: 'Оренда «дім»\n☕', icon: '🏠', recurring_id: 'r1' },
     ],
-    budgets: [{ ...common, id: 'b1', category_id: 'c2', monthly_limit_kop: 50000, warn_at_percent: 80 }],
+    budgets: [{ ...common, id: 'b1', category_id: 'c2', monthly_limit_kop: 50000, warn_at_percent: 80, period: 'week' }],
     planned_expenses: [{ ...common, id: 'p1', title: 'Подарунки', amount_kop: 200000, category_id: 'c1', due_date: '2026-12-31' }],
     recurring_payments: [{ ...common, id: 'r1', title: 'Оренда', amount_kop: 1500000, category_id: 'c1', frequency: 'monthly', start_date: '2026-12-01', occurrences: 1, next_due: '2027-01-01', remind_days_before: 2, reminded_for: null, active: true }],
     push_subscriptions: [{ ...common, id: 'p1', endpoint: 'https://push', p256dh: 'k', auth: 'a' }],
@@ -138,7 +138,7 @@ describe('автоматична копія: щоденний запуск', () 
       ['2026-12-03', 800, 'Їжа', 'Метро', null, undefined],
     ])
     expect(back.expenses.flatMap((e) => e.splits ?? []).map((p) => [name(p.category_id), p.amount_kop])).toEqual([['Подарунки', 300]])
-    expect(back.budgets.map((b) => [name(b.category_id), b.monthly_limit_kop])).toEqual([['Подарунки', 50000]])
+    expect(back.budgets.map((b) => [name(b.category_id), b.monthly_limit_kop, b.period])).toEqual([['Подарунки', 50000, 'week']])
     expect(back.recurring).toMatchObject([{ title: 'Оренда', occurrences: 1, next_due: '2027-01-01' }])
     expect(back.planned).toMatchObject([{ title: 'Подарунки', amount_kop: 200000, due_date: '2026-12-31' }])
   })

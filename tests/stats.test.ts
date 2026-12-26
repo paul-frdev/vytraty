@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetStatus, budgetWarnings, byCategory, compareMonths, dailyAllowance, forecastMonth, NO_CATEGORY, plural, spentFor, splitRecurring, totalKop, upToDay } from '../src/lib/stats'
+import { budgetSpent, budgetStatus, budgetWarnings, byCategory, compareMonths, dailyAllowance, forecastMonth, NO_CATEGORY, plural, spentFor, splitRecurring, totalKop, upToDay } from '../src/lib/stats'
 import type { Budget } from '../src/lib/types'
 
 const e = (amount_kop: number, category_id: string | null) => ({ amount_kop, category_id })
@@ -56,8 +56,22 @@ describe('бюджет', () => {
   })
   it('попередження лише для близьких до межі, найповніші першими', () => {
     const budgets = [budget('all', null, 40000), budget('food', 'food', 10000), budget('rent', 'rent', 100000)]
-    const w = budgetWarnings(budgets, month)
+    const w = budgetWarnings(budgets, month, null)
     expect(w.map((x) => [x.b.id, x.pct])).toEqual([['food', 150], ['all', 90]])
+  })
+})
+
+describe('тижневий ліміт', () => {
+  const weekly: Budget = { ...budget('w', 'food', 10000), period: 'week' }
+  const week = [e(9000, 'food'), e(5000, 'rent')]
+  it('рахує тиждень, а не місяць; місячні ліміти лишаються на місяці', () => {
+    expect(budgetSpent(weekly, month, week)).toBe(9000)
+    expect(budgetSpent(budget('m', 'food', 10000), month, week)).toBe(15000)
+    expect(budgetWarnings([weekly, budget('all', null, 40000)], month, week).map((x) => [x.b.id, x.pct])).toEqual([['w', 90], ['all', 90]])
+  })
+  it('без даних тижня (інший місяць або ще завантажується) не попереджає', () => {
+    expect(budgetSpent(weekly, month, null)).toBeNull()
+    expect(budgetWarnings([weekly], month, null)).toEqual([])
   })
 })
 

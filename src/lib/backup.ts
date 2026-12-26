@@ -34,7 +34,7 @@ export async function fetchBackup(): Promise<BackupFile> {
   const [categories, expenses, budgets, recurring, planned] = await Promise.all([
     all<Category>('categories', 'id, name, icon, color, sort_order, archived'),
     all<Expense>('expenses', '*').then((rows) => rows.map(({ id, amount_kop, category_id, spent_on, period_end, comment, icon, splits, created_at }) => ({ id, amount_kop, category_id, spent_on, period_end, comment, created_at, ...(icon ? { icon } : {}), ...(splits?.length ? { splits } : {}) }))),
-    all<Budget>('budgets', 'id, category_id, monthly_limit_kop, warn_at_percent'),
+    all<Budget>('budgets', '*').then((rows) => rows.map(({ id, category_id, monthly_limit_kop, warn_at_percent, period }) => ({ id, category_id, monthly_limit_kop, warn_at_percent, ...(period === 'week' ? { period } : {}) }))),
     all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS, true), // migration 0005
     all<PlannedExpense>('planned_expenses', PLANNED_COLUMNS, true), // migration 0013
   ])
@@ -186,7 +186,7 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
       const catId = b.category_id === null ? null : catByName.get(srcNames.get(b.category_id) ?? '')?.id
       if (catId === undefined) continue
       if (current.budgets.some((x) => x.category_id === catId)) continue
-      const { error } = await supabase.from('budgets').insert({ category_id: catId, monthly_limit_kop: b.monthly_limit_kop, warn_at_percent: b.warn_at_percent })
+      const { error } = await supabase.from('budgets').insert({ category_id: catId, monthly_limit_kop: b.monthly_limit_kop, warn_at_percent: b.warn_at_percent, ...(b.period === 'week' && catId ? { period: b.period } : {}) })
       if (error) throw new Error(error.message)
     }
   }
