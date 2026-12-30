@@ -27,6 +27,8 @@ describe('фраза → витрати', () => {
     ['85 кава 40 хліб', [['Кава', 85], ['Хліб', 40]]],
     ['85 гривень кава, 40 хліб', [['Кава', 85], ['Хліб', 40]]],
     ["кава вісімдесят п'ять хліб сорок таксі сто двадцять", [['Кава', 85], ['Хліб', 40], ['Таксі', 120]]],
+    ['кава 85, хліб сорок', [['Кава', 85], ['Хліб', 40]]],
+    ['хліб сорок гривень, кава 85', [['Хліб', 40], ['Кава', 85]]],
     ['телефон дві тисячі триста', [['Телефон', 2300]]],
     ['молоко', [['Молоко', 0]]],
     ['таксі 180, молоко, хліб 40', [['Таксі', 180], ['Молоко', 0], ['Хліб', 40]]],
@@ -69,6 +71,17 @@ describe('категорія', () => {
   it('власна витрата важливіша за підказку, остання за давнішу', () => {
     expect(guess('Кава', [e('Кава', 'gift'), e('кава', 'food')])).toBe('gift')
     expect(guess('Каву', [e('Кава', 'gift')])).toBe('gift')
+  })
+  it('категорія з такою самою назвою важливіша за давні витрати', () => {
+    const cats = [...CATS, cat('coffee', 'кава')]
+    const known = knownNames([e('Кава', 'food'), e('Кава з Олею', 'food'), e('кава з десертом', 'gift')], 'other')
+    expect(guessCategory('Кава', known, cats)).toBe('coffee')
+    expect(guessCategory('Каву', known, cats)).toBe('coffee')
+    expect(guessCategory('2 кави', known, cats)).toBe('coffee')
+    expect(guessCategory('Кава з молоком', known, cats)).toBe('coffee')
+    expect(guessCategory('Кава з десертом', known, cats)).toBe('gift') // the very same name was put elsewhere
+    expect(guessCategory('Хліб', known, cats)).toBe('food')
+    expect(guessCategory('Кава', known, [...CATS, cat('coffee', 'кава', true)])).toBe('food')
   })
   it('упізнає схожу назву, а магазин без «Apple Pay»', () => {
     expect(guess('Абонемент мамі', [e('абонемент', 'health')])).toBe('health')

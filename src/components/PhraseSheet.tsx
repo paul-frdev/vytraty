@@ -6,7 +6,7 @@ import { dayTitle } from '../lib/dates'
 import { formatKop } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
 import { addExpenses, withPending } from '../lib/offline'
-import { guessCategory, knownNames, parsePhrase, type KnownNames } from '../lib/phrase'
+import { guessCategory, knownNames, parsePhrase, sameNamed, type KnownNames } from '../lib/phrase'
 import { plural } from '../lib/stats'
 import type { Category, Expense } from '../lib/types'
 import { otherCategory } from '../lib/unsorted'
@@ -159,7 +159,8 @@ function PickSheet({ title, categories, value, onPick, onClose }: { title: strin
     <Sheet closing={closing} onClose={close} label={`Категорія для «${title}»`}>
       <SheetHead title={title.length > 22 ? `${title.slice(0, 21)}…` : title} onCancel={close} />
       <CategoryGrid categories={categories} value={value} onChange={(id) => { onPick(id); close() }} />
-      <p className="m-0 text-center text-[13px] text-muted">Після запису застосунок пам'ятатиме цю категорію.</p>
+      {/* A name that is also a category always starts in that category. */}
+      {!sameNamed(title, categories) && <p className="m-0 text-center text-[13px] text-muted">Після запису застосунок пам'ятатиме цю категорію.</p>}
     </Sheet>
   )
 }

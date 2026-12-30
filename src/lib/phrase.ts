@@ -49,9 +49,9 @@ function tokenize(text: string): Token[] {
   return out
 }
 
-/** «вісімдесят п'ять» → 85. Only when the phrase has no digits, so that «піца чотири сири 250» keeps its name. */
+/** «вісімдесят п'ять» → 85. In a phrase with digits only where an amount ends («кава 85, хліб сорок»), so that «піца чотири сири 250» keeps its name. */
 function wordsToNumbers(tokens: Token[]): Token[] {
-  if (tokens.some((t) => t.kind === 'num')) return tokens
+  const digits = tokens.some((t) => t.kind === 'num')
   const out: Token[] = []
   for (let i = 0; i < tokens.length; i++) {
     let sum = 0
@@ -70,7 +70,9 @@ function wordsToNumbers(tokens: Token[]): Token[] {
     }
     const first = tokens[i]
     const last = tokens[j - 1]
-    if (sum > 0 && first.kind === 'word' && last.kind === 'word') {
+    const after = tokens[j]
+    const ends = !after || after.kind === 'sep' || (after.kind === 'word' && CURRENCY.test(after.text.toLowerCase()))
+    if (sum > 0 && (!digits || ends) && first.kind === 'word' && last.kind === 'word') {
       out.push({ kind: 'num', kop: sum * 100, text: String(sum), at: first.at, end: last.end })
       i = j - 1
     } else out.push(first)
@@ -139,7 +141,7 @@ export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
   return items
 }
 
-/* Which category a name gets: that of the person's own last expense like it, then a built-in guess. */
+/* Which category a name gets: the one called the same, that of the person's own last expense like it, then a built-in guess. */
 
 /** Names already used, newest first, with their categories. Small enough to keep on the device for work offline. */
 export type KnownNames = [words: string, categoryId: string][]
@@ -174,10 +176,19 @@ const HINTS: [RegExp, RegExp[]][] = [
   [/^(подарунок|подарунк|квіт|букет)/, [/подарун/]],
 ]
 
+/** The category called just like the expense: «Кава» → «кава». */
+export function sameNamed(title: string, categories: Category[]): Category | undefined {
+  const mine = stems(title)
+  return mine ? categories.find((c) => !c.archived && stems(c.name) === mine) : undefined
+}
+
 /** Null when nothing is known: the person is then asked once. */
 export function guessCategory(title: string, known: KnownNames, categories: Category[]): string | null {
   const active = categories.filter((c) => !c.archived)
   const usable = new Set(active.map((c) => c.id))
+  // Before the past: older expenses may be from the time when there was no such category yet.
+  const named = sameNamed(title, active)
+  if (named) return named.id
   const mine = stems(title)
   const rows = known.filter(([, id]) => usable.has(id))
   const exact = rows.find(([k]) => k === mine)
@@ -185,6 +196,9 @@ export function guessCategory(title: string, known: KnownNames, categories: Cate
   // «букет мамі» is like «букет», and the other way round: all words of the shorter name are in the longer one.
   const a = mine.split(' ')
   const inside = (x: string[], y: string[]) => x.length > 0 && x.every((w) => y.includes(w))
+  // «кава з молоком» belongs to «кава» too.
+  const part = active.find((c) => inside(stems(c.name).split(' ').filter(Boolean), a))
+  if (part) return part.id
   const like = rows.find(([k]) => { const b = k.split(' '); return inside(a, b) || inside(b, a) })
   if (like) return like[1]
   for (const w of normalize(title).split(' ')) {
