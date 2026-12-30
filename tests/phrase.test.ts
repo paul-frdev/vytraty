@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guessCategory, knownNames, parsePhrase } from '../src/lib/phrase'
+import { guessCategory, knownNames, parsePhrase, withoutItem } from '../src/lib/phrase'
 import type { Category, Expense } from '../src/lib/types'
 
 const NOW = new Date(2027, 0, 1, 12)
@@ -39,13 +39,26 @@ describe('фраза → витрати', () => {
     ['Так, витратив на обід 210 гривень, а ще взяв воду 25, дякую', [['Обід', 210], ['Вода', 25]]],
     ['Запиши 2 кави 170', [['2 кави', 170]]],
     ['Запиши 100 гривень на каву, будь ласка', [['Кава', 100]]],
+    ['хліб, десь 40 і кава 85', [['Хліб', 40], ['Кава', 85]]],
     ['хліб, десь 40, кава 85', [['Хліб', 40], ['Кава', 85]]],
+    ['молоко, 2 кави 170', [['Молоко', 0], ['2 кави', 170]]],
+    ['2 кави 170, парасоля', [['2 кави', 170], ['Парасоля', 0]]],
     ['купив цукру 40, кава на виніс 60', [['Цукру', 40], ['Кава на виніс', 60]]],
     ['диван 99999999', [['Диван', 0]]],
     ['85', []],
     ['  , . ', []],
     ['', []],
   ])('%s', (text, items) => expect(parse(text)).toEqual(items))
+
+  it.each([
+    'Запиши, кава 100, парасоля, хліб 40,50', 'вчора кава 85, хліб 40, сьогодні таксі 180', 'кава 85, таксі 180 позавчора', '85 кава, 40 хліб, 180 таксі',
+    'молоко, 2 кави 170, піца чотири сири 250', '2 кави 170, хліб 40, парасоля', "кава вісімдесят п'ять хліб сорок таксі сто двадцять", 'молоко 2 літри 90, молоко 2,5% 60, кросівки 3 200',
+  ])('без одного рядка решта та сама: %s', (text) => {
+    const bare = (t: string) => parsePhrase(t, NOW).map(({ title, kop, date }) => ({ title, kop, date }))
+    const all = parsePhrase(text, NOW)
+    expect(all.length).toBeGreaterThan(1)
+    all.forEach((_, n) => expect(bare(withoutItem(all, n, NOW))).toEqual(bare(text).filter((_, i) => i !== n)))
+  })
 
   it('дата діє на те, що після неї, а сказана наприкінці на все', () => {
     const dates = (text: string) => parsePhrase(text, NOW).map((i) => i.date)

@@ -6,7 +6,7 @@ import { dayTitle } from '../lib/dates'
 import { formatKop } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
 import { addExpenses, withPending } from '../lib/offline'
-import { guessCategory, knownNames, parsePhrase, sameNamed, type KnownNames } from '../lib/phrase'
+import { guessCategory, knownNames, parsePhrase, sameNamed, withoutItem, type KnownNames } from '../lib/phrase'
 import { plural } from '../lib/stats'
 import type { Category, Expense } from '../lib/types'
 import { otherCategory } from '../lib/unsorted'
@@ -118,7 +118,7 @@ export function PhraseSheet({ categories, field, listen, onClose, onSaved }: {
       <SheetHead
         title="Кількома словами"
         onCancel={close}
-        action={voiceReady() && <Button variant="icon" className="text-accent" aria-label="Сказати ще" onClick={() => setListening(true)}><Icon name="mic" /></Button>}
+        action={voiceReady() ? <Button variant="icon" className="text-accent" aria-label="Сказати ще" onClick={() => setListening(true)}><Icon name="mic" /></Button> : undefined}
       />
       <textarea
         ref={field}
@@ -139,9 +139,10 @@ export function PhraseSheet({ categories, field, listen, onClose, onSaved }: {
               <div key={n} className="flex min-h-[54px] items-stretch border-b border-line last:border-b-0">
                 <button type="button" onClick={() => setPicking(i.title)} aria-label={`${i.title}${i.kop > 0 ? `, ${formatKop(i.kop)}` : ''}. Вибрати категорію`} className="flex min-w-0 flex-1 items-center gap-3 pl-3 text-left transition-colors active:bg-surface-2">
                   <RowCategory title={i.title} category={active.find((c) => c.id === i.categoryId)} loading={known === null} />
-                  {i.kop > 0 && <span className="flex items-center gap-2 pr-3 text-[15px] font-semibold whitespace-nowrap">{formatKop(i.kop)}<span className="text-muted"><Icon name="right" size={16} /></span></span>}
+                  {i.kop > 0 && <span className="pr-1 text-[15px] font-semibold whitespace-nowrap">{formatKop(i.kop)}</span>}
                 </button>
-                {i.kop === 0 && <button type="button" onClick={() => askAmount(i.end)} aria-label={`Вписати суму для «${i.title}»`} className={`px-3 text-sm font-medium ${askTone}`}>Скільки?</button>}
+                {i.kop === 0 && <button type="button" onClick={() => askAmount(i.end)} aria-label={`Вписати суму для «${i.title}»`} className={`px-2 text-sm font-medium ${askTone}`}>Скільки?</button>}
+                <button type="button" onClick={() => setText(withoutItem(items, n))} aria-label={`Прибрати «${i.title}»`} className="flex w-11 flex-none items-center justify-center text-muted transition-colors active:bg-surface-2"><Icon name="close" size={18} /></button>
               </div>
             ))}
           </div>
