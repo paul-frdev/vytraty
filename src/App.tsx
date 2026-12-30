@@ -13,9 +13,7 @@ import { openedFromNotification } from './lib/notificationLink'
 import { isConfigured } from './lib/supabase'
 import type { Budget as BudgetRow, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from './lib/types'
 import { useSession } from './lib/useSession'
-import { ExpenseListSkeleton } from './components/ExpenseDays'
-import { ChipsSkeleton, Expenses } from './pages/Expenses'
-import { PageHeader, Skeleton } from './components/ui'
+import { Expenses } from './pages/Expenses'
 import { Login } from './pages/Login'
 import { Budget } from './pages/Budget'
 import { Account } from './pages/Account'
@@ -26,9 +24,13 @@ import { Recurring } from './pages/Recurring'
 import { Deals } from './pages/Deals'
 import { Unsorted } from './pages/Unsorted'
 import { otherCategory } from './lib/unsorted'
+import { cn } from './components/styles'
 
 export default function App() {
   const { session, loading } = useSession()
+  // Until the saved session is restored the placeholder from index.html stays on the screen.
+  const waiting = loading && isConfigured
+  useLayoutEffect(() => { if (!waiting) document.getElementById('start')?.remove() }, [waiting])
 
   if (!isConfigured) {
     return (
@@ -38,7 +40,7 @@ export default function App() {
       </main>
     )
   }
-  if (loading) return <AppSkeleton />
+  if (waiting) return null
   return session ? <Shell key={session.user.id} session={session} /> : <Login />
 }
 
@@ -194,17 +196,23 @@ function Shell({ session }: { session: Session }) {
   useEffect(() => onSynced(() => setDataVersion((v) => v + 1)), [])
   useEffect(() => onPendingChange(() => setRefused(refusedCount())), [])
 
+  const view = sidePage ?? (showUnsorted ? 'unsorted' : summaryCategory ? 'category' : tab)
+  // The first screen replaces its placeholder at once; fading it in would flash an empty page between the two.
+  const [firstView] = useState(view)
+  const [moved, setMoved] = useState(false)
+  if (!moved && view !== firstView) setMoved(true)
+
   return (
     <div className="min-h-dvh">
       {error && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-(--sidebar-w)">{error}</p>}
       {refused > 0 && <p role="alert" className="m-0 bg-surface px-4 py-2 text-sm text-danger lg:ml-(--sidebar-w)">Сервер не прийняв зміни ({refused}). Вони позначені в списку витрат: відкрийте, щоб виправити або видалити.</p>}
       {!online && <p className="sticky top-0 z-[6] m-0 bg-amber-100 px-4 py-2 text-center text-[13px] text-amber-900 lg:ml-(--sidebar-w)">Немає інтернету. Показано дані, збережені на пристрої. Зміни надішлються, коли зв'язок повернеться.</p>}
-      <div className={contentClass} key={sidePage ?? (showUnsorted ? 'unsorted' : summaryCategory ? 'category' : tab)}>
+      <div className={cn(contentClass, moved ? 'animate-fade-in' : 'first-screen')} key={view}>
         {sidePage === 'account' && <Account session={session} onBack={closeSidePage} />}
         {sidePage === 'recurring' && <Recurring categories={categories} catsLoading={!catsLoaded} recurring={recurring} onBack={closeSidePage} onChanged={reloadRecurring} onPosted={bump} />}
         {sidePage === 'deals' && <Deals onBack={closeSidePage} onChanged={setWatch} />}
         {!sidePage && (showUnsorted ? <Unsorted categories={categories} catsLoading={!catsLoaded} reloadKey={dataVersion} onBack={() => setShowUnsorted(false)} onSaved={bump} /> : <>
-        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} planned={planned} onOpenRecurring={openRecurring} onRecurringChanged={reloadRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} onOpenMenu={openMenu} addRequested={addRequested} onAddOpened={addOpened} />}
+        {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} budgetsLoading={!budgetsLoaded} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} planned={planned} onOpenRecurring={openRecurring} onRecurringChanged={reloadRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} onOpenMenu={openMenu} addRequested={addRequested} onAddOpened={addOpened} />}
         {tab === 'summary' && summaryCategory && <CategoryDetail categoryId={summaryCategory} categories={categories} catsLoading={!catsLoaded} recurring={recurring} onRecurringChanged={reloadRecurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onBack={() => setSummaryCategory(null)} onSaved={bump} onOpenUnsorted={openUnsorted} />}
         {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} budgets={budgets} recurring={recurring} planned={planned} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} onOpenMenu={openMenu} />}
         {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} planned={planned} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} onPlannedChanged={reloadPlanned} onRecorded={bump} onOpenMenu={openMenu} />}
@@ -222,21 +230,4 @@ function Shell({ session }: { session: Session }) {
 }
 
 // Tab switch fades the page (opacity only, so fixed children keep their position).
-const contentClass = 'mx-auto max-w-[640px] animate-fade-in pb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] lg:max-w-[880px] lg:pb-0 lg:pl-(--sidebar-w)'
-
-/** Shown while the saved session is restored: the shape of the expenses screen. */
-function AppSkeleton() {
-  return (
-    <div className="min-h-dvh">
-      <div className={contentClass}>
-        <PageHeader>
-          <div className="flex flex-col items-center gap-2 py-1"><Skeleton className="h-4 w-28" /><Skeleton className="h-7 w-36" /></div>
-          <Skeleton className="h-11 w-full rounded-xl" />
-          <div className="flex gap-2 overflow-hidden"><Skeleton className="h-9 w-14 flex-none rounded-full" /><ChipsSkeleton /></div>
-        </PageHeader>
-        <ExpenseListSkeleton />
-      </div>
-      <div className="fixed inset-x-0 bottom-0 h-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] border-t border-line bg-surface lg:top-0 lg:right-auto lg:h-auto lg:w-(--sidebar-w) lg:border-t-0 lg:border-r" />
-    </div>
-  )
-}
+const contentClass = 'mx-auto max-w-[640px] pb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] lg:max-w-[880px] lg:pb-0 lg:pl-(--sidebar-w)'

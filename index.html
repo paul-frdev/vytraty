@@ -35,6 +35,8 @@
         function showMessage() {
           var root = document.getElementById('root')
           if (!root || root.childElementCount) return
+          var start = document.getElementById('start')
+          if (start) start.remove()
           root.innerHTML = '<div role="alert" style="padding:64px 24px;text-align:center;font-family:system-ui,sans-serif"><p>Не вдалося завантажити застосунок. Перевірте інтернет і спробуйте ще раз.</p><button type="button" style="min-height:44px;padding:0 20px;font-size:16px">Спробувати ще раз</button></div>'
           root.querySelector('button').onclick = openFresh
         }
@@ -53,6 +55,36 @@
     <meta name="theme-color" content="#0f766e" />
   </head>
   <body>
+    <!-- The shape of the expenses screen, drawn before the app's code has loaded. App.tsx removes it once it knows who is signed in.
+         Sizes match pages/Expenses.tsx, so nothing moves when the real screen takes over. -->
+    <div id="start" role="status" aria-busy="true" class="min-h-dvh">
+      <span class="sr-only">Завантаження…</span>
+      <div class="mx-auto max-w-[640px] lg:max-w-[880px] lg:pl-(--sidebar-w)">
+        <div class="flex flex-col gap-3 border-b border-line bg-surface px-4 pt-4 pb-3">
+          <div class="flex h-[101px] flex-col items-center gap-2.5 pt-3"><span class="block animate-pulse rounded-md bg-skeleton h-4 w-28"></span><span class="block animate-pulse rounded-md bg-skeleton h-7 w-36"></span><span class="block animate-pulse rounded-md bg-skeleton h-4 w-32"></span></div>
+          <span class="block animate-pulse rounded-xl bg-skeleton h-11 w-full"></span>
+          <div class="flex gap-2 overflow-hidden"><span class="block animate-pulse rounded-full bg-skeleton h-9 flex-none w-14"></span><span class="block animate-pulse rounded-full bg-skeleton h-9 flex-none w-20"></span><span class="block animate-pulse rounded-full bg-skeleton h-9 flex-none w-16"></span><span class="block animate-pulse rounded-full bg-skeleton h-9 flex-none w-[72px]"></span><span class="block animate-pulse rounded-full bg-skeleton h-9 flex-none w-[88px]"></span></div>
+        </div>
+        <div class="flex flex-col gap-1 px-4 pt-2">
+          <section>
+            <div class="flex justify-between px-1 pt-3 pb-1.5"><span class="block animate-pulse rounded-md bg-skeleton my-[3px] h-3.5 w-28"></span><span class="block animate-pulse rounded-md bg-skeleton my-[3px] h-3.5 w-16"></span></div>
+            <div class="overflow-hidden rounded-2xl border border-line bg-surface">
+              <div class="flex min-h-[67px] items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0"><span class="block animate-pulse rounded-[30%] bg-skeleton size-10 flex-none"></span><span class="flex flex-1 flex-col gap-1.5"><span class="block animate-pulse rounded-md bg-skeleton h-4 w-24"></span><span class="block animate-pulse rounded-md bg-skeleton h-3 w-40 max-w-full"></span></span><span class="block animate-pulse rounded-md bg-skeleton h-4 w-16"></span></div>
+              <div class="flex min-h-[67px] items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0"><span class="block animate-pulse rounded-[30%] bg-skeleton size-10 flex-none"></span><span class="flex flex-1 flex-col gap-1.5"><span class="block animate-pulse rounded-md bg-skeleton h-4 w-24"></span><span class="block animate-pulse rounded-md bg-skeleton h-3 w-40 max-w-full"></span></span><span class="block animate-pulse rounded-md bg-skeleton h-4 w-16"></span></div>
+              <div class="flex min-h-[67px] items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0"><span class="block animate-pulse rounded-[30%] bg-skeleton size-10 flex-none"></span><span class="flex flex-1 flex-col gap-1.5"><span class="block animate-pulse rounded-md bg-skeleton h-4 w-24"></span><span class="block animate-pulse rounded-md bg-skeleton h-3 w-40 max-w-full"></span></span><span class="block animate-pulse rounded-md bg-skeleton h-4 w-16"></span></div>
+            </div>
+          </section>
+          <section>
+            <div class="flex justify-between px-1 pt-3 pb-1.5"><span class="block animate-pulse rounded-md bg-skeleton my-[3px] h-3.5 w-28"></span><span class="block animate-pulse rounded-md bg-skeleton my-[3px] h-3.5 w-16"></span></div>
+            <div class="overflow-hidden rounded-2xl border border-line bg-surface">
+              <div class="flex min-h-[67px] items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0"><span class="block animate-pulse rounded-[30%] bg-skeleton size-10 flex-none"></span><span class="flex flex-1 flex-col gap-1.5"><span class="block animate-pulse rounded-md bg-skeleton h-4 w-24"></span><span class="block animate-pulse rounded-md bg-skeleton h-3 w-40 max-w-full"></span></span><span class="block animate-pulse rounded-md bg-skeleton h-4 w-16"></span></div>
+              <div class="flex min-h-[67px] items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0"><span class="block animate-pulse rounded-[30%] bg-skeleton size-10 flex-none"></span><span class="flex flex-1 flex-col gap-1.5"><span class="block animate-pulse rounded-md bg-skeleton h-4 w-24"></span><span class="block animate-pulse rounded-md bg-skeleton h-3 w-40 max-w-full"></span></span><span class="block animate-pulse rounded-md bg-skeleton h-4 w-16"></span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div class="fixed inset-x-0 bottom-0 h-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] border-t border-line bg-surface lg:top-0 lg:right-auto lg:h-auto lg:w-(--sidebar-w) lg:border-t-0 lg:border-r"></div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

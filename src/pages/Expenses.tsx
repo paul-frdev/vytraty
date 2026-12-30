@@ -22,16 +22,14 @@ import { listAllExpenses } from '../lib/api'
 import { checkVoice } from '../lib/voice'
 import { expenseMatcher } from '../lib/search'
 
-interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void; onOpenMenu: () => void; addRequested: 'form' | 'phrase' | null; onAddOpened: () => void }
+interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; budgetsLoading: boolean; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void; onOpenMenu: () => void; addRequested: 'form' | 'phrase' | null; onAddOpened: () => void }
 
-export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, planned, onOpenRecurring, onRecurringChanged, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted, onOpenMenu, addRequested, onAddOpened }: Props) {
+export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym, onYmChange, onSaved, onOpenBudget, recurring, planned, onOpenRecurring, onRecurringChanged, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted, onOpenMenu, addRequested, onAddOpened }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [allTime, setAllTime] = useState(false)
   const [allRows, setAllRows] = useState<{ version: number; rows: Expense[] | null; error: string } | null>(null)
   const { expenses, loading, error } = useMonthExpenses(ym, dataVersion)
-  // Rows need their category names, so the list waits for both.
-  const listLoading = catsLoading || (loading && expenses.length === 0)
 
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const monthTotal = useCountUp(expenses.reduce((s, e) => s + e.amount_kop, 0))
@@ -73,6 +71,18 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
   const isCurrentMonth = ym.y === now.y && ym.m === now.m
   const weekOn = isCurrentMonth && budgets.some((b) => b.period === 'week')
   const week = useWeekExpenses(weekOn, dataVersion)
+
+  // The cards and notices above the list come from separate requests. The first time they are waited for together,
+  // so the screen is filled once instead of being pushed down by each; one slow request must not hold up the list for long.
+  const [waited, setWaited] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setWaited(true), 2500)
+    return () => clearTimeout(t)
+  }, [])
+  const extrasLoading = !waited && isCurrentMonth && (budgetsLoading || !recurring || !planned || !watch || !unsorted || (weekOn && week.loading))
+  // Rows need their category names, so the list waits for both.
+  const listLoading = catsLoading || (loading && expenses.length === 0) || extrasLoading
+
   const alerts = budgetWarnings(budgets, expenses, weekOn && !week.loading && !week.error ? week.expenses : null).map(({ b, pct }) => ({
     label: b.category_id === null ? 'Загальний бюджет' : (byId.get(b.category_id)?.name ?? 'Категорія') + (b.period === 'week' ? ' за тиждень' : ''),
     pct,
@@ -85,23 +95,23 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
   const perDay = overall && recurring && planned && isCurrentMonth && !loading && !error
     ? dailyAllowance(overall.monthly_limit_kop, totalKop(expenses), plannedThisMonth(recurring, expenses) + plannedOnceThisMonth(planned), monthDays - passed + 1).perDay
     : 0
-  const perDayLoading = overall && isCurrentMonth && !error && (loading || !recurring || !planned)
+  const perDayLoading = isCurrentMonth && !error && (extrasLoading || (overall && (loading || !recurring || !planned)))
 
   return (
     <>
       <PageHeader>
         <MonthSwitcher ym={ym} onChange={onYmChange} onOpenMenu={onOpenMenu}>
           {loading && expenses.length === 0
-            ? <Skeleton className="mt-1.5 mb-1 h-7 w-36" />
+            ? <Skeleton className="mt-1.5 mb-[7px] h-7 w-36" />
             : <div className="mt-0.5 text-[26px] font-bold">{formatKop(monthTotal)}</div>}
           {perDayLoading && <Skeleton className="my-1 h-4 w-32" />}
-          {perDay >= 100 && (
+          {!perDayLoading && perDay >= 100 && (
             <button type="button" onClick={onOpenBudget} className="-my-1 min-h-8 px-3 text-[13px] text-muted">
               Можна <b className="font-semibold text-accent">{formatWhole(perDay)}</b> {passed < monthDays ? 'на день' : 'сьогодні'}
             </button>
           )}
         </MonthSwitcher>
-        {alerts.length > 0 && (
+        {!listLoading && alerts.length > 0 && (
           <button
             type="button"
             onClick={onOpenBudget}
@@ -111,7 +121,7 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
             <span>{alerts.map((a) => `${a.label}: ${a.pct}%`).join(' · ')}</span>
           </button>
         )}
-        {soon.length > 0 && (
+        {!listLoading && soon.length > 0 && (
           <button
             type="button"
             onClick={onOpenRecurring}
