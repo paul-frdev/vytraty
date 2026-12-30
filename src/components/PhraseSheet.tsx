@@ -6,28 +6,33 @@ import { dayTitle } from '../lib/dates'
 import { formatKop } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
 import { addExpenses, withPending } from '../lib/offline'
-import { guessCategory, knownNames, parsePhrase, type KnownNames } from '../lib/phrase'
+import { guessCategory, knownNames, parsePhrase, sameNamed, type KnownNames } from '../lib/phrase'
 import { plural } from '../lib/stats'
 import type { Category, Expense } from '../lib/types'
 import { otherCategory } from '../lib/unsorted'
+import { voiceReady } from '../lib/voice'
 import { useKeyboard } from '../lib/useKeyboard'
 import { CategoryBadge } from './CategoryBadge'
 import { CategoryGrid } from './CategoryGrid'
 import { Icon } from './Icon'
+import { Listening } from './Listening'
 import { Button, ErrorText, Sheet, SheetHead, Skeleton } from './ui'
 
 const NAMES = 'names' // names with their categories, kept on the device for work offline
 
-/** Several expenses from one phrase, typed or dictated with the microphone of the phone's keyboard. */
-export function PhraseSheet({ categories, field, onClose, onSaved }: {
+/** Several expenses from one phrase: said to our microphone, dictated with the one on the phone's keyboard, or typed. */
+export function PhraseSheet({ categories, field, listen, onClose, onSaved }: {
   categories: Category[]
   field: RefObject<HTMLTextAreaElement | null> // the page puts the cursor here, see useExpenseEditor
+  listen: boolean // start with our own microphone instead of the field
   onClose: () => void
   onSaved: (rows: Expense[]) => void
 }) {
   const { closing, dismiss } = useSheetDismiss()
   const close = () => dismiss(onClose)
   const keyboard = useKeyboard()
+  const [listening, setListening] = useState(listen)
+  const [title, setTitle] = useState('Мікрофон')
   const [text, setText] = useState('')
   const [picked, setPicked] = useState<Record<string, string>>({}) // by name, so that it survives further typing
   const [picking, setPicking] = useState<string | null>(null)
@@ -67,6 +72,21 @@ export function PhraseSheet({ categories, field, onClose, onSaved }: {
     el.focus()
     el.setSelectionRange(end + 1, end + 1)
   }
+  /** Drawn at once, within the tap: only then iPhone shows the keyboard. */
+  function type() {
+    flushSync(() => setListening(false))
+    field.current?.focus({ preventScroll: true })
+  }
+
+  if (listening) {
+    return (
+      <Sheet closing={closing} onClose={close} label="Запис голосом">
+        <SheetHead title={title} onCancel={close} action={<Button variant="link" className="text-accent" onClick={type}>Писати</Button>} />
+        {!closing && <Listening onTitle={setTitle} onType={type} onText={(said) => { setText((t) => (t.trim() ? `${t.trim().replace(/[.,;]+$/, '')}, ${said}` : said)); setListening(false) }} />}
+      </Sheet>
+    )
+  }
+
   async function save() {
     if (saving || !ready.length) return
     setSaving(true)
@@ -93,7 +113,11 @@ export function PhraseSheet({ categories, field, onClose, onSaved }: {
         </Button>
       </>}
     >
-      <SheetHead title="Кількома словами" onCancel={close} />
+      <SheetHead
+        title="Кількома словами"
+        onCancel={close}
+        action={voiceReady() && <Button variant="icon" className="text-accent" aria-label="Сказати ще" onClick={() => setListening(true)}><Icon name="mic" /></Button>}
+      />
       <textarea
         ref={field}
         rows={2}
@@ -159,7 +183,8 @@ function PickSheet({ title, categories, value, onPick, onClose }: { title: strin
     <Sheet closing={closing} onClose={close} label={`Категорія для «${title}»`}>
       <SheetHead title={title.length > 22 ? `${title.slice(0, 21)}…` : title} onCancel={close} />
       <CategoryGrid categories={categories} value={value} onChange={(id) => { onPick(id); close() }} />
-      <p className="m-0 text-center text-[13px] text-muted">Після запису застосунок пам'ятатиме цю категорію.</p>
+      {/* A name that is also a category always starts in that category. */}
+      {!sameNamed(title, categories) && <p className="m-0 text-center text-[13px] text-muted">Після запису застосунок пам'ятатиме цю категорію.</p>}
     </Sheet>
   )
 }

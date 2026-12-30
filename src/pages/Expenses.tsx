@@ -19,6 +19,7 @@ import { plannedOnceThisMonth } from '../lib/planned'
 import { budgetWarnings, dailyAllowance, totalKop } from '../lib/stats'
 import { withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
+import { checkVoice } from '../lib/voice'
 import { expenseMatcher } from '../lib/search'
 
 interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void; onOpenMenu: () => void; addRequested: 'form' | 'phrase' | null; onAddOpened: () => void }
@@ -57,6 +58,7 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
 
   const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => portions(e).has(c.id)))
   const editor = useExpenseEditor({ categories, lastCategoryId: expenses[0]?.category_id ?? null, recurring, onSaved, onRecurringChanged })
+  useEffect(() => { void checkVoice() }, [])
   // A tour or a news item can ask for the empty form.
   const openers = useRef(editor)
   useEffect(() => { openers.current = editor })
