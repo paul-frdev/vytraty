@@ -39,7 +39,7 @@ const STEPS: { target: string; title: string; text: string }[] = [
   { target: 'budget', title: 'Бюджет', text: 'Задайте ліміт на місяць, і на головному екрані з\'явиться, скільки можна витрачати на день.' },
   { target: 'settings', title: 'Налаштування', text: 'Тут категорії, які можна змінити під себе, автоматичний запис оплат Apple Pay і резервна копія.' },
   { target: 'menu', title: 'Бокова панель', text: 'Регулярні платежі, акції на ваші товари та особистий кабінет.' },
-  { target: 'add', title: 'Почнімо з першої витрати', text: 'Сума, категорія, «Зберегти». Запис займає кілька секунд.' },
+  { target: 'add', title: 'Почнімо з першої витрати', text: 'Натисніть «+» і виберіть: вписати суму вручну чи сказати голосом.' },
 ]
 
 /** Lights up one control at a time and explains it in a card with an arrow. */
@@ -106,7 +106,7 @@ const newsDate = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long
 
 // Up to three rows; a tap opens `page` or `tab`, or one of the forms for new expenses. Change NEWS_DATE in lib/guide.ts together with it.
 const NEWS: { icon: IconName; title: string; text: string; page?: SidePage; tab?: Tab; add?: 'form' | 'phrase' }[] = [
-  { icon: 'mic', title: 'Витрати голосом', text: 'Скажіть «кава 85, хліб 40», і буде дві витрати. Мікрофон поруч із «+».', add: 'phrase' },
+  { icon: 'mic', title: 'Витрати голосом', text: 'Скажіть «кава 85, хліб 40», і буде дві витрати. Натисніть «+», потім «Голосом».', add: 'phrase' },
   { icon: 'calendar', title: 'Заплановані витрати', text: 'Подарунки чи квитки відкладаються з «Можна на день» наперед.', tab: 'budget' },
   { icon: 'wallet', title: 'Ліміт на тиждень', text: 'Для категорії можна задати ліміт на місяць або на тиждень.', tab: 'budget' },
 ]
