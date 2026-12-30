@@ -8,6 +8,7 @@ import { plural } from '../lib/stats'
 import { dueLabel, paymentToUpdate } from '../lib/recurring'
 import type { Category, Expense, RecurringPayment } from '../lib/types'
 import { ExpenseSheet } from './ExpenseSheet'
+import { voiceReady } from '../lib/voice'
 import { PhraseSheet } from './PhraseSheet'
 import { Toast } from './ui'
 
@@ -24,7 +25,7 @@ export function useExpenseEditor({ categories, lastCategoryId, recurring, onSave
   const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null)
   const [deleted, setDeleted] = useState<Expense | null>(null)
   const [error, setError] = useState('')
-  const [phrase, setPhrase] = useState(false)
+  const [phrase, setPhrase] = useState<'voice' | 'text' | null>(null)
   const phraseField = useRef<HTMLTextAreaElement>(null)
   const [added, setAdded] = useState<Expense[] | null>(null)
   useEffect(() => {
@@ -45,11 +46,12 @@ export function useExpenseEditor({ categories, lastCategoryId, recurring, onSave
     onSaved()
   }
 
-  /** iPhone shows the keyboard only for a field focused during the tap itself, so the popup is drawn at once, not after it. */
+  /** Listens at once when dictation is set up. Otherwise the field opens: iPhone shows the keyboard only for a field focused during the tap itself, so the popup is drawn at once, not after it. */
   function openPhrase() {
     setDeleted(null)
     setAdded(null)
-    flushSync(() => setPhrase(true))
+    const how = voiceReady() ? 'voice' : 'text'
+    flushSync(() => setPhrase(how))
     phraseField.current?.focus({ preventScroll: true })
   }
   // «Повернути» stays for a few seconds after a delete.
@@ -105,8 +107,9 @@ export function useExpenseEditor({ categories, lastCategoryId, recurring, onSave
         <PhraseSheet
           categories={categories}
           field={phraseField}
-          onClose={() => setPhrase(false)}
-          onSaved={(rows) => { setPhrase(false); setError(''); setAdded(rows); onSaved() }}
+          listen={phrase === 'voice'}
+          onClose={() => setPhrase(null)}
+          onSaved={(rows) => { setPhrase(null); setError(''); setAdded(rows); onSaved() }}
         />
       )}
       {sheet && (
