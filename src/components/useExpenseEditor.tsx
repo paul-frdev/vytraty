@@ -99,7 +99,7 @@ export function useExpenseEditor({ categories, lastCategoryId, recurring, onSave
         <Toast key={deleted.id} action="Повернути" onAction={undoDelete}>Витрату {formatKop(deleted.amount_kop)} видалено</Toast>
       )}
       {added && (
-        <Toast key={added[0].id} raised action="Скасувати" onAction={undoAdded}>
+        <Toast key={added[0].id} action="Скасувати" onAction={undoAdded}>
           Записано {added.length} {plural(added.length, 'витрату', 'витрати', 'витрат')} · {formatKop(added.reduce((s, e) => s + e.amount_kop, 0))}
         </Toast>
       )}

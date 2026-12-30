@@ -156,7 +156,6 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
             </div>
           )}
           <ExpenseDays expenses={visible} byId={byId} onOpen={editor.open} />
-          <div className="h-12 flex-none lg:hidden" /> {/* the last row can scroll clear of the microphone */}
         </PageBody>
       )}
 
@@ -164,9 +163,9 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
         type="button"
         aria-label="Записати кількома словами або голосом"
         onClick={editor.openPhrase}
-        className="press fixed right-[25px] bottom-[calc(var(--tabbar-h)+92px+env(safe-area-inset-bottom))] z-[4] flex size-[50px] animate-fab-in items-center justify-center rounded-full border border-line-strong bg-surface text-accent shadow-[0_4px_12px_rgba(15,23,42,0.16)] lg:right-[calc(50%-335px)]"
+        className="press fixed right-[92px] bottom-[calc(var(--tabbar-h)+20px+env(safe-area-inset-bottom))] z-[4] flex size-15 animate-fab-in items-center justify-center rounded-full bg-accent text-white shadow-[0_6px_16px_rgba(15,118,110,0.35)] active:scale-92 lg:right-[calc(50%-268px)]"
       >
-        <Icon name="mic" size={24} />
+        <Icon name="mic" size={28} />
       </button>
       <button
         type="button"
