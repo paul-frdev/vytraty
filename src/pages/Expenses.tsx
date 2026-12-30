@@ -10,6 +10,7 @@ import { useMonthExpenses, useWeekExpenses } from '../lib/useMonthExpenses'
 import { formatKop, formatWhole } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import type { Budget, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from '../lib/types'
+import { AddButton } from '../components/AddButton'
 import { DealsCard } from '../components/DealsCard'
 import { UnsortedCard } from '../components/UnsortedCard'
 import { otherCategory } from '../lib/unsorted'
@@ -169,22 +170,7 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
         </PageBody>
       )}
 
-      <button
-        type="button"
-        aria-label="Записати кількома словами або голосом"
-        onClick={editor.openPhrase}
-        className="press fixed right-[92px] bottom-[calc(var(--tabbar-h)+20px+env(safe-area-inset-bottom))] z-[4] flex size-15 animate-fab-in items-center justify-center rounded-full bg-accent text-white shadow-[0_6px_16px_rgba(15,118,110,0.35)] active:scale-92 lg:right-[calc(50%-268px)]"
-      >
-        <Icon name="mic" size={28} />
-      </button>
-      <button
-        type="button"
-        data-tour="add" aria-label="Додати витрату"
-        onClick={() => editor.open()}
-        className="press fixed right-5 bottom-[calc(var(--tabbar-h)+20px+env(safe-area-inset-bottom))] z-[4] flex size-15 animate-fab-in items-center justify-center rounded-full bg-accent text-white shadow-[0_6px_16px_rgba(15,118,110,0.35)] active:scale-92 lg:right-[calc(50%-340px)]"
-      >
-        <Icon name="plus" size={28} />
-      </button>
+      <AddButton onForm={() => editor.open()} onVoice={editor.openPhrase} />
 
       {editor.ui}
     </>
