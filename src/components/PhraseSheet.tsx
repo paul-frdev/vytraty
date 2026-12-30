@@ -18,6 +18,7 @@ import { Icon } from './Icon'
 import { Listening } from './Listening'
 import { Button, ErrorText, Sheet, SheetHead, Skeleton } from './ui'
 
+const HEIGHT = 480 // fits three rows: listening, recognising and the result take the same place
 const NAMES = 'names' // names with their categories, kept on the device for work offline
 
 /** Several expenses from one phrase: said to our microphone, dictated with the one on the phone's keyboard, or typed. */
@@ -80,7 +81,7 @@ export function PhraseSheet({ categories, field, listen, onClose, onSaved }: {
 
   if (listening) {
     return (
-      <Sheet closing={closing} onClose={close} label="Запис голосом">
+      <Sheet closing={closing} onClose={close} label="Запис голосом" minHeight={HEIGHT}>
         <SheetHead title={title} onCancel={close} action={<Button variant="link" className="text-accent" onClick={type}>Писати</Button>} />
         {!closing && <Listening onTitle={setTitle} onType={type} onText={(said) => { setText((t) => (t.trim() ? `${t.trim().replace(/[.,;]+$/, '')}, ${said}` : said)); setListening(false) }} />}
       </Sheet>
@@ -106,6 +107,7 @@ export function PhraseSheet({ categories, field, listen, onClose, onSaved }: {
       onClose={close}
       label="Кількома словами"
       keyboard={keyboard}
+      minHeight={HEIGHT}
       footer={<>
         <ErrorText>{error}</ErrorText>
         <Button variant="big" disabled={!ready.length || waiting || saving || closing} onClick={save}>

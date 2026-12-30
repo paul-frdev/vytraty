@@ -109,6 +109,11 @@
   & > :nth-child(n + 6) { animation-delay: 150ms; }
 }
 
+/* The screen the app opens with takes the place of its placeholder without moving. */
+@utility first-screen {
+  & .stagger > *, & header .animate-rise-in, & main .animate-rise-in, & .animate-fab-in { animation: none; }
+}
+
 @utility scrollbar-none {
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }

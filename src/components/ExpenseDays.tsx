@@ -66,10 +66,10 @@ export function ExpenseListSkeleton() {
     <Loading className="flex flex-col gap-1 px-4 pt-2">
       {[3, 2].map((rows, g) => (
         <section key={g}>
-          <div className="flex justify-between px-1 pt-3 pb-1.5"><Skeleton className="h-3.5 w-28" /><Skeleton className="h-3.5 w-16" /></div>
+          <div className="flex justify-between px-1 pt-3 pb-1.5"><Skeleton className="my-[3px] h-3.5 w-28" /><Skeleton className="my-[3px] h-3.5 w-16" /></div>
           <Card>
             {Array.from({ length: rows }, (_, i) => (
-              <div key={i} className="flex items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0">
+              <div key={i} className="flex min-h-[67px] items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0">
                 <Skeleton className="size-10 flex-none rounded-[30%]" />
                 <span className="flex flex-1 flex-col gap-1.5"><Skeleton className="h-4 w-24" /><Skeleton className="h-3 w-40 max-w-full" /></span>
                 <Skeleton className="h-4 w-16" />

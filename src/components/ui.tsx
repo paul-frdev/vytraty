@@ -136,7 +136,7 @@ export function Modal({ closing, onClose, label, children, className, style }: {
  * Bottom sheet on phones, centred dialog on desktop, with enter/exit animation.
  * `footer` stays in view at the bottom while the rest scrolls (on very low screens everything scrolls together).
  */
-export function Sheet({ closing, onClose, label, children, footer, as = 'div', onSubmit, keyboard = 0 }: {
+export function Sheet({ closing, onClose, label, children, footer, as = 'div', onSubmit, keyboard = 0, minHeight }: {
   closing: boolean
   onClose: () => void
   label: string
@@ -145,6 +145,7 @@ export function Sheet({ closing, onClose, label, children, footer, as = 'div', o
   as?: 'div' | 'form'
   onSubmit?: React.FormEventHandler<HTMLFormElement>
   keyboard?: number // height of the on-screen keyboard to stay above, see lib/useKeyboard.ts
+  minHeight?: number // keeps the panel in place while what is inside changes
 }) {
   const panel = cn(
     'flex max-h-dvh w-full max-w-[480px] flex-col gap-3.5 overflow-y-auto overscroll-contain rounded-t-3xl bg-surface px-5 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))] lg:rounded-3xl',
@@ -156,15 +157,15 @@ export function Sheet({ closing, onClose, label, children, footer, as = 'div', o
       <div className="h-1 w-10 flex-none self-center rounded-sm bg-line-strong" />
       {footer ? (
         <>
-          <div className="-mx-5 flex flex-col gap-2.5 px-5 [@media(min-height:561px)]:min-h-0 [@media(min-height:561px)]:overflow-y-auto [@media(min-height:561px)]:overscroll-contain">{children}</div>
+          <div className="-mx-5 flex grow flex-col gap-2.5 px-5 [@media(min-height:561px)]:min-h-0 [@media(min-height:561px)]:overflow-y-auto [@media(min-height:561px)]:overscroll-contain">{children}</div>
           <div className="flex flex-none flex-col gap-2.5">{footer}</div>
         </>
       ) : children}
     </>
   )
   return (
-    <Modal closing={closing} onClose={onClose} label={label} className="items-end lg:items-center" style={keyboard ? { paddingBottom: keyboard } : undefined}>
-      {as === 'form' ? <form className={panel} onSubmit={onSubmit} noValidate>{inner}</form> : <div className={panel} style={keyboard ? { maxHeight: `calc(100dvh - ${keyboard}px)`, paddingBottom: 12 } : undefined}>{inner}</div>}
+    <Modal closing={closing} onClose={onClose} label={label} className="items-end transition-[padding] duration-250 ease-(--ease-soft) lg:items-center" style={{ paddingBottom: keyboard }}>
+      {as === 'form' ? <form className={panel} onSubmit={onSubmit} noValidate>{inner}</form> : <div className={panel} style={{ minHeight: minHeight && `min(${minHeight}px, calc(100dvh - ${keyboard}px))`, ...(keyboard ? { maxHeight: `calc(100dvh - ${keyboard}px)`, paddingBottom: 12 } : {}) }}>{inner}</div>}
     </Modal>
   )
 }

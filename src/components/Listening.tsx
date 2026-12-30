@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MAX_SECONDS, micProblem, record, transcribe, type Recording } from '../lib/voice'
 import { Icon } from './Icon'
-import { Button } from './ui'
+import { Button, Loading, Skeleton } from './ui'
 
 const BARS = 17
 const TITLES = { starting: 'Мікрофон', listening: 'Слухаю…', thinking: 'Розпізнаю…', failed: 'Не вийшло' }
@@ -72,16 +72,17 @@ export function Listening({ onText, onType, onTitle }: { onText: (text: string) 
 
   if (state === 'failed') {
     return (
-      <div className="flex flex-col gap-2 pt-2">
+      <div className="flex grow flex-col justify-center gap-2 pt-2">
         <p role="alert" className="m-0 pb-2 text-center text-[15px]">{problem}</p>
         <Button variant="big" onClick={() => { setSeconds(0); setLevels(Array(BARS).fill(0)); setState('starting'); setAttempt((n) => n + 1) }}>Сказати ще раз</Button>
         <Button variant="secondary" onClick={onType}>Написати</Button>
       </div>
     )
   }
+  if (state === 'thinking') return <ResultSkeleton />
   const listening = state === 'listening'
   return (
-    <div className="flex flex-col items-center gap-4 pt-1 pb-2">
+    <div className="flex grow flex-col items-center justify-center gap-4 pt-1 pb-2">
       <div className="flex h-16 items-center gap-[5px]" aria-hidden="true">
         {levels.map((l, i) => (
           <span key={i} className={`w-[5px] rounded-full bg-accent transition-[height] duration-100 ${listening ? '' : 'opacity-30'}`} style={{ height: 6 + Math.min(1, l * 6) * 58 }} />
@@ -95,12 +96,34 @@ export function Listening({ onText, onType, onTitle }: { onText: (text: string) 
         aria-label="Завершити й розпізнати"
         className="press my-2 flex size-[84px] items-center justify-center rounded-full bg-accent text-white shadow-[0_0_0_12px] shadow-accent/15"
       >
-        {state === 'starting' ? <Icon name="mic" size={34} /> : listening ? <span className="size-7 rounded-[7px] bg-white" /> : <span className="size-8 animate-spin rounded-full border-[3px] border-white/40 border-t-white" />}
+        {listening ? <span className="size-7 rounded-[7px] bg-white" /> : <Icon name="mic" size={34} />}
       </button>
       <p role="status" className="m-0 text-[13px] text-muted">
-        {state === 'starting' ? 'Вмикаю мікрофон…' : listening ? <>Торкніться, коли закінчите · <span className="tabular-nums" aria-hidden="true">{clock(seconds)}</span></> : 'Розпізнаю…'}
+        {listening ? <>Торкніться, коли закінчите · <span className="tabular-nums" aria-hidden="true">{clock(seconds)}</span></> : 'Вмикаю мікрофон…'}
       </p>
       <p className="m-0 text-center text-xs text-muted">Запис надсилається сервісу Groq лише для розпізнавання.</p>
     </div>
+  )
+}
+
+/** The place of the phrase, its expenses and the button while the recording is being recognised. */
+function ResultSkeleton() {
+  return (
+    <Loading label="Розпізнаю…" className="flex grow flex-col gap-2.5">
+      <Skeleton className="h-[62px] rounded-xl" />
+      <div>
+        <Skeleton className="mx-1 mb-2 h-3.5 w-28" />
+        <div className="overflow-hidden rounded-2xl border border-line">
+          {[96, 64, 80].map((w) => (
+            <div key={w} className="flex h-[54px] items-center gap-3 border-b border-line px-3 last:border-b-0">
+              <Skeleton className="size-[34px] flex-none rounded-[30%]" />
+              <span className="flex flex-1 flex-col gap-1.5"><Skeleton className="h-4" style={{ width: w }} /><Skeleton className="h-3 w-20" /></span>
+              <Skeleton className="h-4 w-16" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <Skeleton className="mt-auto h-[50px] rounded-xl" />
+    </Loading>
   )
 }
