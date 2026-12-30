@@ -86,12 +86,13 @@ export function Loading({ children, label = 'Завантаження…', class
  * and closes on Escape. The dialog itself is the dimmed full-screen layer, so a tap
  * outside the panel lands on it and closes. `closing` plays the exit animation.
  */
-export function Modal({ closing, onClose, label, children, className }: {
+export function Modal({ closing, onClose, label, children, className, style }: {
   closing: boolean
   onClose: () => void
   label: string
   children: ReactNode
   className?: string // where the panel sits, e.g. bottom on phones
+  style?: React.CSSProperties
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const onCloseRef = useRef(onClose)
@@ -117,6 +118,7 @@ export function Modal({ closing, onClose, label, children, className }: {
   return (
     <dialog
       ref={ref}
+      style={style}
       aria-label={label}
       className={cn(
         'fixed inset-0 m-0 h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-slate-900/55 p-0 text-ink outline-none open:flex backdrop:bg-transparent',
@@ -134,7 +136,7 @@ export function Modal({ closing, onClose, label, children, className }: {
  * Bottom sheet on phones, centred dialog on desktop, with enter/exit animation.
  * `footer` stays in view at the bottom while the rest scrolls (on very low screens everything scrolls together).
  */
-export function Sheet({ closing, onClose, label, children, footer, as = 'div', onSubmit }: {
+export function Sheet({ closing, onClose, label, children, footer, as = 'div', onSubmit, keyboard = 0 }: {
   closing: boolean
   onClose: () => void
   label: string
@@ -142,6 +144,7 @@ export function Sheet({ closing, onClose, label, children, footer, as = 'div', o
   footer?: ReactNode
   as?: 'div' | 'form'
   onSubmit?: React.FormEventHandler<HTMLFormElement>
+  keyboard?: number // height of the on-screen keyboard to stay above, see lib/useKeyboard.ts
 }) {
   const panel = cn(
     'flex max-h-dvh w-full max-w-[480px] flex-col gap-3.5 overflow-y-auto overscroll-contain rounded-t-3xl bg-surface px-5 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))] lg:rounded-3xl',
@@ -160,8 +163,8 @@ export function Sheet({ closing, onClose, label, children, footer, as = 'div', o
     </>
   )
   return (
-    <Modal closing={closing} onClose={onClose} label={label} className="items-end lg:items-center">
-      {as === 'form' ? <form className={panel} onSubmit={onSubmit} noValidate>{inner}</form> : <div className={panel}>{inner}</div>}
+    <Modal closing={closing} onClose={onClose} label={label} className="items-end lg:items-center" style={keyboard ? { paddingBottom: keyboard } : undefined}>
+      {as === 'form' ? <form className={panel} onSubmit={onSubmit} noValidate>{inner}</form> : <div className={panel} style={keyboard ? { maxHeight: `calc(100dvh - ${keyboard}px)`, paddingBottom: 12 } : undefined}>{inner}</div>}
     </Modal>
   )
 }
@@ -178,11 +181,14 @@ export function SheetHead({ title, onCancel, action }: { title: string; onCancel
 
 
 /** Short message above the tab bar with one action, e.g. «Повернути» after a delete. */
-export function Toast({ children, action, onAction }: { children: ReactNode; action: string; onAction: () => void }) {
+export function Toast({ children, action, onAction, raised }: { children: ReactNode; action: string; onAction: () => void; raised?: boolean }) {
   return (
     <div
       role="status"
-      className="fixed inset-x-4 bottom-[calc(var(--tabbar-h)+96px+env(safe-area-inset-bottom))] z-[5] mx-auto flex max-w-[420px] animate-rise-in items-center gap-3 rounded-2xl bg-ink py-2 pr-2 pl-4 text-sm text-surface shadow-lg lg:bottom-6 lg:left-(--sidebar-w)"
+      className={cn(
+        'fixed inset-x-4 bottom-[calc(var(--tabbar-h)+96px+env(safe-area-inset-bottom))] z-[5] mx-auto flex max-w-[420px] animate-rise-in items-center gap-3 rounded-2xl bg-ink py-2 pr-2 pl-4 text-sm text-surface shadow-lg lg:bottom-6 lg:left-(--sidebar-w)',
+        raised && 'bottom-[calc(var(--tabbar-h)+156px+env(safe-area-inset-bottom))]', // above the microphone too
+      )}
     >
       <span className="flex-1">{children}</span>
       <button type="button" onClick={onAction} className="press min-h-10 rounded-xl px-3 font-semibold text-accent-soft underline-offset-2 hover:underline">{action}</button>

@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { updateRecurring } from '../lib/api'
 import { confirmDialog } from '../lib/confirm'
 import { formatKop } from '../lib/money'
-import { isNetworkError, restoreExpense } from '../lib/offline'
+import { deleteExpense, isNetworkError, restoreExpense } from '../lib/offline'
+import { plural } from '../lib/stats'
 import { dueLabel, paymentToUpdate } from '../lib/recurring'
 import type { Category, Expense, RecurringPayment } from '../lib/types'
 import { ExpenseSheet } from './ExpenseSheet'
+import { PhraseSheet } from './PhraseSheet'
 import { Toast } from './ui'
 
 interface Options {
@@ -16,11 +19,39 @@ interface Options {
   onRecurringChanged: () => void // the amount of a recurring payment was changed: reload the list
 }
 
-/** Add/edit popup with «Повернути» after a delete, shared by the pages that list expenses. Render `ui` once on the page. */
+/** Add/edit popup (and the one for a phrase, `openPhrase`) with «Повернути» after a delete, shared by the pages that list expenses. Render `ui` once on the page. */
 export function useExpenseEditor({ categories, lastCategoryId, recurring, onSaved, onRecurringChanged }: Options) {
   const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null)
   const [deleted, setDeleted] = useState<Expense | null>(null)
   const [error, setError] = useState('')
+  const [phrase, setPhrase] = useState(false)
+  const phraseField = useRef<HTMLTextAreaElement>(null)
+  const [added, setAdded] = useState<Expense[] | null>(null)
+  useEffect(() => {
+    if (!added) return
+    const t = setTimeout(() => setAdded(null), 6000)
+    return () => clearTimeout(t)
+  }, [added])
+
+  async function undoAdded() {
+    if (!added) return
+    setAdded(null)
+    try {
+      for (const e of added) await deleteExpense(e)
+      setError('')
+    } catch (err) {
+      setError(`Не всі витрати скасовано: ${(err as Error).message}`)
+    }
+    onSaved()
+  }
+
+  /** iPhone shows the keyboard only for a field focused during the tap itself, so the popup is drawn at once, not after it. */
+  function openPhrase() {
+    setDeleted(null)
+    setAdded(null)
+    flushSync(() => setPhrase(true))
+    phraseField.current?.focus({ preventScroll: true })
+  }
   // «Повернути» stays for a few seconds after a delete.
   useEffect(() => {
     if (!deleted) return
@@ -65,6 +96,19 @@ export function useExpenseEditor({ categories, lastCategoryId, recurring, onSave
       {deleted && (
         <Toast key={deleted.id} action="Повернути" onAction={undoDelete}>Витрату {formatKop(deleted.amount_kop)} видалено</Toast>
       )}
+      {added && (
+        <Toast key={added[0].id} raised action="Скасувати" onAction={undoAdded}>
+          Записано {added.length} {plural(added.length, 'витрату', 'витрати', 'витрат')} · {formatKop(added.reduce((s, e) => s + e.amount_kop, 0))}
+        </Toast>
+      )}
+      {phrase && (
+        <PhraseSheet
+          categories={categories}
+          field={phraseField}
+          onClose={() => setPhrase(false)}
+          onSaved={(rows) => { setPhrase(false); setError(''); setAdded(rows); onSaved() }}
+        />
+      )}
       {sheet && (
         <ExpenseSheet
           categories={categories}
@@ -85,5 +129,5 @@ export function useExpenseEditor({ categories, lastCategoryId, recurring, onSave
 
   /** Opens an expense for editing, or an empty form without one. */
   const open = (expense?: Expense) => setSheet({ expense })
-  return { open, error, ui }
+  return { open, openPhrase, error, ui }
 }
