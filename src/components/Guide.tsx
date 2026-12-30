@@ -106,7 +106,7 @@ const newsDate = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long
 
 // Up to three rows; a tap opens `page` or `tab`, or one of the forms for new expenses. Change NEWS_DATE in lib/guide.ts together with it.
 const NEWS: { icon: IconName; title: string; text: string; page?: SidePage; tab?: Tab; add?: 'form' | 'phrase' }[] = [
-  { icon: 'mic', title: 'Витрати голосом', text: 'Скажіть «кава 85, хліб 40», і буде дві витрати. Мікрофон над «+».', add: 'phrase' },
+  { icon: 'mic', title: 'Витрати голосом', text: 'Скажіть «кава 85, хліб 40», і буде дві витрати. Мікрофон поруч із «+».', add: 'phrase' },
   { icon: 'calendar', title: 'Заплановані витрати', text: 'Подарунки чи квитки відкладаються з «Можна на день» наперед.', tab: 'budget' },
   { icon: 'wallet', title: 'Ліміт на тиждень', text: 'Для категорії можна задати ліміт на місяць або на тиждень.', tab: 'budget' },
 ]
