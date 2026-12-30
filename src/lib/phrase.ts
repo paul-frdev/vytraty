@@ -107,9 +107,16 @@ export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
     return true
   }
 
-  // «85 кава, 40 хліб»: the amounts come first when the phrase starts with one and does not end with one.
-  const said = tokens.filter((t, i) => t.kind !== 'sep' && !CURRENCY.test(word(i)) && !(word(i) in DAYS) && !LEAD.has(word(i)))
-  const amountFirst = said.length > 1 && said[0].kind === 'num' && said.at(-1)!.kind === 'word'
+  // «85 кава, 40 хліб»: the amounts come first when every part starts with one and the phrase does not end with one.
+  const said = tokens.filter((t, i) => t.kind === 'sep' || (!CURRENCY.test(word(i)) && !(word(i) in DAYS) && !LEAD.has(word(i))))
+  const starts = said.filter((t, i) => t.kind !== 'sep' && (i === 0 || said[i - 1].kind === 'sep'))
+  const amountFirst = starts.length > 0 && starts.every((t) => t.kind === 'num') && said.findLast((t) => t.kind !== 'sep')!.kind === 'word'
+  // «молоко, 2 кави 170»: a small number with a name and an amount after it is a quantity, not the price of the milk.
+  const quantity = (i: number) => {
+    const t = tokens[i]
+    if (t.kind !== 'num' || t.kop >= 2000 || tokens[i + 1]?.kind !== 'word' || CURRENCY.test(word(i + 1))) return false
+    return tokens.slice(i + 1).find((x) => x.kind !== 'word')?.kind === 'num'
+  }
   let waiting = 0 // the amount whose name is still to come
 
   for (let i = 0; i < tokens.length; i++) {
@@ -117,7 +124,7 @@ export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
     if (t.kind === 'sep') {
       // «кава, 85»: dictation can put a comma before the amount.
       if (amountFirst) { if (flush(waiting)) waiting = 0 }
-      else if (tokens[i + 1]?.kind !== 'num') flush(0)
+      else if (tokens[i + 1]?.kind !== 'num' || quantity(i + 1)) flush(0)
       continue
     }
     if (t.kind === 'word') {
@@ -143,7 +150,7 @@ export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
     } else if (!words.length) {
       // «хліб, десь 40»: only extra words between the name and its amount. Otherwise a quantity: «2 кави 170».
       const last = items.at(-1)
-      const ends = tokens[next + 1]?.kind !== 'word'
+      const ends = tokens[next + 1]?.kind !== 'word' || LEAD.has(word(next + 1))
       if (!last || last.kop || !ends) { words.push(t); continue }
       last.kop = kop <= MAX_KOP ? kop : 0
     }
@@ -152,6 +159,17 @@ export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
   }
   flush(waiting)
   return items
+}
+
+/** The phrase again, without one of its expenses: only what was understood is kept, so it reads back as the same list. */
+export function withoutItem(items: PhraseItem[], index: number, now = new Date()): string {
+  let date = toIsoDate(now)
+  return items.filter((_, i) => i !== index).map((i) => {
+    const day = i.date === date ? '' : Object.keys(DAYS).find((d) => toIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - DAYS[d])) === i.date)
+    date = i.date
+    const coins = i.kop % 100
+    return [day, i.title, i.kop > 0 && `${Math.floor(i.kop / 100)}${coins ? `,${String(coins).padStart(2, '0')}` : ''}`].filter(Boolean).join(' ')
+  }).join(', ')
 }
 
 /* Which category a name gets: the one called the same, that of the person's own last expense like it, then a built-in guess. */
