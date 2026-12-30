@@ -25,9 +25,17 @@ const KOPIYKY = /^(коп|копійок|копійки|копійка)$/
 // After these a number is a quantity, not a price: «молоко 2 літри 90».
 const UNIT = /^(л|літр\p{L}*|мл|кг|кіло\p{L}*|г|гр|грам\p{L}*|шт|штук\p{L}*|пач\p{L}*|пляш\p{L}*|раз\p{L}*)$/u
 const DAYS: Record<string, number> = { сьогодні: 0, вчора: 1, учора: 1, позавчора: 2 }
-// Said around a purchase but not a part of its name.
-const LEAD = new Set(['і', 'й', 'та', 'а', 'ще', 'плюс', 'потім', 'за', 'на', 'купив', 'купила', 'заплатив', 'заплатила', 'витратив', 'витратила', 'я'])
-const TAIL = new Set(['за', 'по', 'на', 'і', 'й', 'та', 'коштувала', 'коштував', 'коштувало'])
+// Said around a purchase but not a part of its name; dropped only at the edges of it, so «кава на виніс» stays whole.
+const FILLER = ['ну', 'ем', 'е', 'мм', 'ммм', 'так', 'отже', 'значить', 'типу', 'десь', 'приблизно', 'близько', 'будь', 'ласка', 'дякую']
+const LEAD = new Set([...FILLER, 'запиши', 'запишіть', 'додай', 'додайте', 'що', 'мені', 'взяв', 'взяла', 'придбав', 'придбала', 'оплатив', 'оплатила', 'і', 'й', 'та', 'а', 'ще', 'плюс', 'потім', 'за', 'на', 'купив', 'купила', 'заплатив', 'заплатила', 'витратив', 'витратила', 'я'])
+const TAIL = new Set([...FILLER, 'за', 'по', 'на', 'і', 'й', 'та', 'коштувала', 'коштував', 'коштувало'])
+
+// «купив каву» → «Кава». Only for these: by its ending alone «купив цукру» would become «цукра».
+const NOMINATIVE = new Set(['кава', 'вода', 'піца', 'риба', 'шаурма', 'картопля', 'ковбаса', 'булка', 'булочка', 'шоколадка', 'цибуля', 'морква', 'капуста', 'кола', 'сметана', 'олія', 'гречка', 'курка', 'їжа', 'оренда', 'квартира', 'аптека', 'заправка', 'парковка', 'маршрутка', 'книга', 'футболка', 'куртка', 'сорочка', 'сукня', 'іграшка', 'стрижка', 'підписка', 'вечеря'])
+const nominative = (word: string) => {
+  const base = word.replace(/у$/, 'а').replace(/ю$/, 'я')
+  return NOMINATIVE.has(base.toLowerCase()) ? base : word
+}
 
 const SMALL: Record<string, number> = {
   один: 1, одна: 1, одну: 1, два: 2, дві: 2, три: 3, чотири: 4, пять: 5, шість: 6, сім: 7, вісім: 8, девять: 9, десять: 10,
@@ -91,17 +99,16 @@ export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
 
   const word = (i: number) => { const t = tokens[i]; return t?.kind === 'word' ? normalize(t.text) : '' }
   const flush = (kop: number): boolean => {
-    while (words.length && LEAD.has(normalize(words[0].text))) words.shift()
     while (words.length && TAIL.has(normalize(words.at(-1)!.text))) words.pop()
     if (!words.some((w) => /\p{L}/u.test(w.text))) { words = []; return false }
-    const title = words.map((w) => w.text).join(' ')
+    const title = [nominative(words[0].text), ...words.slice(1).map((w) => w.text)].join(' ')
     items.push({ title: (title[0].toUpperCase() + title.slice(1)).slice(0, 200), kop: kop <= MAX_KOP ? kop : 0, date, end: words.at(-1)!.end })
     words = []
     return true
   }
 
   // «85 кава, 40 хліб»: the amounts come first when the phrase starts with one and does not end with one.
-  const said = tokens.filter((t, i) => t.kind !== 'sep' && !CURRENCY.test(word(i)) && !(word(i) in DAYS))
+  const said = tokens.filter((t, i) => t.kind !== 'sep' && !CURRENCY.test(word(i)) && !(word(i) in DAYS) && !LEAD.has(word(i)))
   const amountFirst = said.length > 1 && said[0].kind === 'num' && said.at(-1)!.kind === 'word'
   let waiting = 0 // the amount whose name is still to come
 
@@ -121,7 +128,7 @@ export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
         // Said last («таксі 180 вчора»), it is about everything before it.
         if (!dated && !words.length && tokens.slice(i + 1).every((x) => x.kind === 'sep')) for (const it of items) it.date = date
         dated = true
-      } else if (!CURRENCY.test(w) && w !== '') words.push(t)
+      } else if (!CURRENCY.test(w) && w !== '' && (words.length || !LEAD.has(w))) words.push(t)
       continue
     }
     let kop = t.kop
@@ -133,7 +140,13 @@ export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
     if (amountFirst) {
       if (flush(waiting)) waiting = 0
       waiting = kop
-    } else if (!words.length) { words.push(t); continue } // «2 кави 170»: a quantity
+    } else if (!words.length) {
+      // «хліб, десь 40»: only extra words between the name and its amount. Otherwise a quantity: «2 кави 170».
+      const last = items.at(-1)
+      const ends = tokens[next + 1]?.kind !== 'word'
+      if (!last || last.kop || !ends) { words.push(t); continue }
+      last.kop = kop <= MAX_KOP ? kop : 0
+    }
     else flush(kop)
     i = next
   }
