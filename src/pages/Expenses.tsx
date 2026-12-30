@@ -21,7 +21,7 @@ import { withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { expenseMatcher } from '../lib/search'
 
-interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void; onOpenMenu: () => void; addRequested: boolean; onAddOpened: () => void }
+interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; ym: YM; onYmChange: (ym: YM) => void; onSaved: () => void; onOpenBudget: () => void; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; onOpenRecurring: () => void; onRecurringChanged: () => void; dataVersion: number; watch: WatchItem[] | null; onOpenDeals: () => void; unsorted: Expense[] | null; onOpenUnsorted: () => void; onOpenMenu: () => void; addRequested: 'form' | 'phrase' | null; onAddOpened: () => void }
 
 export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onSaved, onOpenBudget, recurring, planned, onOpenRecurring, onRecurringChanged, dataVersion, watch, onOpenDeals, unsorted, onOpenUnsorted, onOpenMenu, addRequested, onAddOpened }: Props) {
   const [filter, setFilter] = useState<string | null>(null)
@@ -58,11 +58,12 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
   const usedCats = categories.filter((c) => !c.archived || expenses.some((e) => portions(e).has(c.id)))
   const editor = useExpenseEditor({ categories, lastCategoryId: expenses[0]?.category_id ?? null, recurring, onSaved, onRecurringChanged })
   // A tour or a news item can ask for the empty form.
-  const openForm = useRef(editor.open)
-  useEffect(() => { openForm.current = editor.open })
+  const openers = useRef(editor)
+  useEffect(() => { openers.current = editor })
   useEffect(() => {
     if (!addRequested) return
-    openForm.current()
+    if (addRequested === 'phrase') openers.current.openPhrase()
+    else openers.current.open()
     onAddOpened()
   }, [addRequested, onAddOpened])
   const soon = upcoming(recurring ?? [])
@@ -153,9 +154,18 @@ export function Expenses({ categories, catsLoading, budgets, ym, onYmChange, onS
             </div>
           )}
           <ExpenseDays expenses={visible} byId={byId} onOpen={editor.open} />
+          <div className="h-12 flex-none lg:hidden" /> {/* the last row can scroll clear of the microphone */}
         </PageBody>
       )}
 
+      <button
+        type="button"
+        aria-label="Записати кількома словами або голосом"
+        onClick={editor.openPhrase}
+        className="press fixed right-[25px] bottom-[calc(var(--tabbar-h)+92px+env(safe-area-inset-bottom))] z-[4] flex size-[50px] animate-fab-in items-center justify-center rounded-full border border-line-strong bg-surface text-accent shadow-[0_4px_12px_rgba(15,23,42,0.16)] lg:right-[calc(50%-335px)]"
+      >
+        <Icon name="mic" size={24} />
+      </button>
       <button
         type="button"
         data-tour="add" aria-label="Додати витрату"

@@ -8,7 +8,7 @@ import { cn } from './styles'
 import { Button, Modal, Sheet } from './ui'
 
 /** Welcome, tour and «Що нового». What is shown at start is decided in lib/guide.ts; the side panel opens them again. */
-interface Props { view: GuideView; onView: (v: GuideView | null) => void; onAdd: () => void; onOpen: (p: SidePage) => void; onTab: (t: Tab) => void }
+interface Props { view: GuideView; onView: (v: GuideView | null) => void; onAdd: (how?: 'form' | 'phrase') => void; onOpen: (p: SidePage) => void; onTab: (t: Tab) => void }
 
 export function Guide({ view, onView, onAdd, onOpen, onTab }: Props) {
   if (view === 'tour') return <Tour onClose={() => onView(null)} onAdd={onAdd} />
@@ -104,14 +104,14 @@ function Tour({ onClose, onAdd }: { onClose: () => void; onAdd: () => void }) {
 
 const newsDate = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(NEWS_DATE))
 
-// Up to three rows; a tap opens `page` or `tab`, or the new expense form without one. Change NEWS_DATE in lib/guide.ts together with it.
-const NEWS: { icon: IconName; title: string; text: string; page?: SidePage; tab?: Tab }[] = [
+// Up to three rows; a tap opens `page` or `tab`, or one of the forms for new expenses. Change NEWS_DATE in lib/guide.ts together with it.
+const NEWS: { icon: IconName; title: string; text: string; page?: SidePage; tab?: Tab; add?: 'form' | 'phrase' }[] = [
+  { icon: 'mic', title: 'Витрати голосом', text: 'Скажіть «кава 85, хліб 40», і буде дві витрати. Мікрофон над «+».', add: 'phrase' },
   { icon: 'calendar', title: 'Заплановані витрати', text: 'Подарунки чи квитки відкладаються з «Можна на день» наперед.', tab: 'budget' },
   { icon: 'wallet', title: 'Ліміт на тиждень', text: 'Для категорії можна задати ліміт на місяць або на тиждень.', tab: 'budget' },
-  { icon: 'pie', title: 'Прогноз і регулярні платежі', text: '«Підсумки» показують, скільки вийде за місяць, а регулярні платежі окремо.', tab: 'summary' },
 ]
 
-function News({ onClose, onAdd, onOpen, onTab }: { onClose: () => void; onAdd: () => void; onOpen: (p: SidePage) => void; onTab: (t: Tab) => void }) {
+function News({ onClose, onAdd, onOpen, onTab }: { onClose: () => void; onAdd: (how?: 'form' | 'phrase') => void; onOpen: (p: SidePage) => void; onTab: (t: Tab) => void }) {
   const { closing, dismiss } = useSheetDismiss()
   return (
     <Sheet closing={closing} onClose={() => dismiss(onClose)} label="Що нового">
@@ -121,7 +121,7 @@ function News({ onClose, onAdd, onOpen, onTab }: { onClose: () => void; onAdd: (
       </div>
       <div className="-mx-2 flex flex-col">
         {NEWS.map((n) => (
-          <button key={n.title} type="button" onClick={() => dismiss(() => { onClose(); if (n.page) onOpen(n.page); else if (n.tab) onTab(n.tab); else onAdd() })} className="flex items-center gap-3 rounded-2xl p-2 text-left transition-colors active:bg-surface-2">
+          <button key={n.title} type="button" onClick={() => dismiss(() => { onClose(); if (n.page) onOpen(n.page); else if (n.tab) onTab(n.tab); else onAdd(n.add) })} className="flex items-center gap-3 rounded-2xl p-2 text-left transition-colors active:bg-surface-2">
             <span className="inline-flex size-11 flex-none items-center justify-center rounded-full bg-accent-soft text-accent"><Icon name={n.icon} /></span>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-[15px] font-semibold">{n.title}</span>

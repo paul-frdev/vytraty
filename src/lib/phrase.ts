@@ -1,0 +1,197 @@
+import { toIsoDate } from './dates'
+import { normalize } from './search'
+import { isAuto } from './unsorted'
+import { merchantName } from './merchants'
+import type { Category, Expense } from './types'
+
+// Several expenses from one spoken or typed phrase: «вчора кава 85 хліб 40, таксі 180».
+// iPhone dictation often leaves out the commas, so an amount ends an expense by itself.
+
+const MAX_KOP = 999_999_999 // 9 digits on the keypad
+
+export interface PhraseItem {
+  title: string
+  kop: number // 0 = no amount heard
+  date: string // YYYY-MM-DD
+  end: number // where the title ends in the text: an amount that is missing goes there
+}
+
+type Token = { kind: 'num'; kop: number; text: string; at: number; end: number } | { kind: 'word'; text: string; at: number; end: number } | { kind: 'sep' }
+
+// A number (spaces between thousands, up to two decimals, a currency may be glued on), a separator, or a word.
+const TOKEN = /\d+(?:[.,]\d+)?%|(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)|\d+)(?:[.,](\d{1,2})(?!\d))?(?![.,]\d)(?=$|[^\p{L}\d%]|грн|гривень|гривн|₴)|[,;\n]|[.!?…]+(?=\s|$)|₴|[^\s,;₴]+?(?=[.!?…]+(?:\s|$)|[\s,;₴]|$)/gu
+const CURRENCY = /^(₴|грн|гривень|гривні|гривня|гривню)$/
+const KOPIYKY = /^(коп|копійок|копійки|копійка)$/
+// After these a number is a quantity, not a price: «молоко 2 літри 90».
+const UNIT = /^(л|літр\p{L}*|мл|кг|кіло\p{L}*|г|гр|грам\p{L}*|шт|штук\p{L}*|пач\p{L}*|пляш\p{L}*|раз\p{L}*)$/u
+const DAYS: Record<string, number> = { сьогодні: 0, вчора: 1, учора: 1, позавчора: 2 }
+// Said around a purchase but not a part of its name.
+const LEAD = new Set(['і', 'й', 'та', 'а', 'ще', 'плюс', 'потім', 'за', 'на', 'купив', 'купила', 'заплатив', 'заплатила', 'витратив', 'витратила', 'я'])
+const TAIL = new Set(['за', 'по', 'на', 'і', 'й', 'та', 'коштувала', 'коштував', 'коштувало'])
+
+const SMALL: Record<string, number> = {
+  один: 1, одна: 1, одну: 1, два: 2, дві: 2, три: 3, чотири: 4, пять: 5, шість: 6, сім: 7, вісім: 8, девять: 9, десять: 10,
+  одинадцять: 11, дванадцять: 12, тринадцять: 13, чотирнадцять: 14, пятнадцять: 15, шістнадцять: 16, сімнадцять: 17, вісімнадцять: 18, девятнадцять: 19,
+  двадцять: 20, тридцять: 30, сорок: 40, пятдесят: 50, шістдесят: 60, сімдесят: 70, вісімдесят: 80, девяносто: 90,
+  сто: 100, двісті: 200, триста: 300, чотириста: 400, пятсот: 500, шістсот: 600, сімсот: 700, вісімсот: 800, девятсот: 900,
+}
+const THOUSAND = /^тисяч/
+
+function tokenize(text: string): Token[] {
+  const out: Token[] = []
+  for (const m of text.matchAll(TOKEN)) {
+    const at = m.index
+    const end = at + m[0].length
+    if (m[1]) out.push({ kind: 'num', kop: Number(m[1].replace(/\D/g, '')) * 100 + Number(((m[2] ?? '') + '00').slice(0, 2)), text: m[0], at, end })
+    else if (/^[,;\n.!?…]/.test(m[0])) out.push({ kind: 'sep' })
+    else out.push({ kind: 'word', text: m[0], at, end })
+  }
+  return out
+}
+
+/** «вісімдесят п'ять» → 85. Only when the phrase has no digits, so that «піца чотири сири 250» keeps its name. */
+function wordsToNumbers(tokens: Token[]): Token[] {
+  if (tokens.some((t) => t.kind === 'num')) return tokens
+  const out: Token[] = []
+  for (let i = 0; i < tokens.length; i++) {
+    let sum = 0
+    let below = Infinity // the parts of one number only get smaller: «сто двадцять п'ять»
+    let j = i
+    for (; j < tokens.length; j++) {
+      const t = tokens[j]
+      if (t.kind !== 'word') break
+      const w = normalize(t.text)
+      if (THOUSAND.test(w) && sum < 1000) { sum = (sum || 1) * 1000; below = 1000; continue }
+      const n = Object.hasOwn(SMALL, w) ? SMALL[w] : 0
+      const size = n >= 100 ? 100 : n >= 20 ? 10 : 1
+      if (!n || size >= below) break
+      sum += n
+      below = n >= 10 && n < 20 ? 1 : size
+    }
+    const first = tokens[i]
+    const last = tokens[j - 1]
+    if (sum > 0 && first.kind === 'word' && last.kind === 'word') {
+      out.push({ kind: 'num', kop: sum * 100, text: String(sum), at: first.at, end: last.end })
+      i = j - 1
+    } else out.push(first)
+  }
+  return out
+}
+
+/** Splits a phrase into expenses, in the order they were said. */
+export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
+  const tokens = wordsToNumbers(tokenize(text))
+  const dayOf = (back: number) => toIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back))
+  const items: PhraseItem[] = []
+  let date = dayOf(0)
+  let dated = false
+  let words: { text: string; end: number }[] = []
+
+  const word = (i: number) => { const t = tokens[i]; return t?.kind === 'word' ? normalize(t.text) : '' }
+  const flush = (kop: number): boolean => {
+    while (words.length && LEAD.has(normalize(words[0].text))) words.shift()
+    while (words.length && TAIL.has(normalize(words.at(-1)!.text))) words.pop()
+    if (!words.some((w) => /\p{L}/u.test(w.text))) { words = []; return false }
+    const title = words.map((w) => w.text).join(' ')
+    items.push({ title: (title[0].toUpperCase() + title.slice(1)).slice(0, 200), kop: kop <= MAX_KOP ? kop : 0, date, end: words.at(-1)!.end })
+    words = []
+    return true
+  }
+
+  // «85 кава, 40 хліб»: the amounts come first when the phrase starts with one and does not end with one.
+  const said = tokens.filter((t, i) => t.kind !== 'sep' && !CURRENCY.test(word(i)) && !(word(i) in DAYS))
+  const amountFirst = said.length > 1 && said[0].kind === 'num' && said.at(-1)!.kind === 'word'
+  let waiting = 0 // the amount whose name is still to come
+
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]
+    if (t.kind === 'sep') {
+      // «кава, 85»: dictation can put a comma before the amount.
+      if (amountFirst) { if (flush(waiting)) waiting = 0 }
+      else if (tokens[i + 1]?.kind !== 'num') flush(0)
+      continue
+    }
+    if (t.kind === 'word') {
+      const w = normalize(t.text)
+      if (Object.hasOwn(DAYS, w)) {
+        if (amountFirst && flush(waiting)) waiting = 0
+        date = dayOf(DAYS[w])
+        // Said last («таксі 180 вчора»), it is about everything before it.
+        if (!dated && !words.length && tokens.slice(i + 1).every((x) => x.kind === 'sep')) for (const it of items) it.date = date
+        dated = true
+      } else if (!CURRENCY.test(w) && w !== '') words.push(t)
+      continue
+    }
+    let kop = t.kop
+    if (UNIT.test(word(i + 1))) { words.push(t); continue }
+    let next = i
+    if (CURRENCY.test(word(next + 1)) || tokens[next + 1] && 'text' in tokens[next + 1] && (tokens[next + 1] as { text: string }).text === '₴') next++
+    const coins = tokens[next + 1]
+    if (coins?.kind === 'num' && KOPIYKY.test(word(next + 2))) { kop += Math.round(coins.kop / 100); next += 2 }
+    if (amountFirst) {
+      if (flush(waiting)) waiting = 0
+      waiting = kop
+    } else if (!words.length) { words.push(t); continue } // «2 кави 170»: a quantity
+    else flush(kop)
+    i = next
+  }
+  flush(waiting)
+  return items
+}
+
+/* Which category a name gets: that of the person's own last expense like it, then a built-in guess. */
+
+/** Names already used, newest first, with their categories. Small enough to keep on the device for work offline. */
+export type KnownNames = [words: string, categoryId: string][]
+
+/** Words without their endings, so that «каву» finds «кава». */
+function stems(text: string): string {
+  return normalize(text).split(' ').filter(Boolean).map((w) => (w.length > 3 ? w.replace(/[аеиіоуюяйь]+$/, '') : w)).join(' ')
+}
+
+export function knownNames(expenses: Expense[], otherId: string | undefined): KnownNames {
+  const m = new Map<string, string>()
+  for (const e of expenses) {
+    // An automatic purchase in «Інше» was put there because nothing was known about it.
+    if (!e.category_id || e.recurring_id || (e.category_id === otherId && isAuto(e))) continue
+    const key = stems(merchantName(e.comment) ?? '')
+    if (key && !m.has(key)) m.set(key, e.category_id)
+  }
+  return [...m]
+}
+
+// Names → what the category is likely to be called; the first pattern that fits a category wins.
+const HINTS: [RegExp, RegExp[]][] = [
+  [/^(кав|капучин|лате|чай|круасан|обід|вечер|снідан|піц|суш|бургер|шаурм|кафе|ресторан)/, [/кафе|ресторан|кав/, /їж|харч|продукт/]],
+  [/^(хліб|молок|продукт|сир|мяс|овоч|фрукт|яйц|вод|сік|печив|шоколад|морозив|сільпо|ашан|атб|мегамаркет|новус)/, [/продукт|їж|харч/]],
+  [/^(такс|убер|уклон|болт|метро|автобус|маршрутк|тролейбус|трамва|проїзд|бензин|дизел|заправк|паркінг|парковк|потяг|квиток на потяг)/, [/транспорт|авто|машин/]],
+  [/^(аптек|лік|лікар|таблетк|стоматолог|аналіз)/, [/здоров|аптек|медиц/]],
+  [/^(кіно|театр|концерт|гра|ігр|книг|музе)/, [/розваг|дозвіл/]],
+  [/^(оренд|квартир)/, [/житл|дім|оренд/]],
+  [/^(світл|електр|газ|опален|комунал|водопостач)/, [/комунал|житл|дім/]],
+  [/^(інтернет|мобільн|звязок|київстар|водафон|лайфселл)/, [/звяз|інтернет/]],
+  [/^(футболк|джинс|куртк|взутт|кросівк|шкарпет|одяг|сукн|штан)/, [/одяг|взутт/]],
+  [/^(подарунок|подарунк|квіт|букет)/, [/подарун/]],
+]
+
+/** Null when nothing is known: the person is then asked once. */
+export function guessCategory(title: string, known: KnownNames, categories: Category[]): string | null {
+  const active = categories.filter((c) => !c.archived)
+  const usable = new Set(active.map((c) => c.id))
+  const mine = stems(title)
+  const rows = known.filter(([, id]) => usable.has(id))
+  const exact = rows.find(([k]) => k === mine)
+  if (exact) return exact[1]
+  // «букет мамі» is like «букет», and the other way round: all words of the shorter name are in the longer one.
+  const a = mine.split(' ')
+  const inside = (x: string[], y: string[]) => x.length > 0 && x.every((w) => y.includes(w))
+  const like = rows.find(([k]) => { const b = k.split(' '); return inside(a, b) || inside(b, a) })
+  if (like) return like[1]
+  for (const w of normalize(title).split(' ')) {
+    for (const name of HINTS.find(([re]) => re.test(w))?.[1] ?? []) {
+      const c = active.find((x) => name.test(normalize(x.name)))
+      if (c) return c.id
+    }
+  }
+  return null
+}

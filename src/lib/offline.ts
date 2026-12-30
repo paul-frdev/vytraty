@@ -163,8 +163,35 @@ async function applyNow(p: PendingOp): Promise<'saved' | 'queued'> {
   }
 }
 
+const newRow = (input: ExpenseInput, at = Date.now()): QueuedRow => ({ ...input, id: crypto.randomUUID(), created_at: new Date(at).toISOString(), recurring_id: null })
+
+/**
+ * Saves several new expenses in one request, so the server takes all of them or none (then it throws).
+ * Offline they wait in the queue. Returns them as saved, for «Скасувати». The first one ends up on top of its day.
+ */
+export function addExpenses(inputs: ExpenseInput[]): Promise<Expense[]> {
+  const now = Date.now()
+  return track(addMany(inputs.map((input, i) => newRow(input, now - i)), deviceOwner() ?? undefined))
+}
+
+async function addMany(rows: QueuedRow[], owner: string | undefined): Promise<Expense[]> {
+  if (navigator.onLine) {
+    try {
+      const { error } = await supabase.from('expenses').upsert(rows.map((r) => ({ id: r.id, created_at: r.created_at, ...editable(r) })), { onConflict: 'id', ignoreDuplicates: true })
+      if (!error) return rows
+      // A category deleted meanwhile (23503): the queue sends them one by one and drops only that category.
+      if (error.code !== '23503') throw new DbError(error.message, error.code)
+    } catch (e) {
+      if (!isNetworkError(e)) throw e
+    }
+  }
+  for (const row of rows) enqueue({ op: 'add', id: row.id, owner, row })
+  await flushPending().catch(() => 0)
+  return rows
+}
+
 export function addExpense(input: ExpenseInput): Promise<'saved' | 'queued'> {
-  const row: QueuedRow = { ...input, id: crypto.randomUUID(), created_at: new Date().toISOString(), recurring_id: null }
+  const row = newRow(input)
   return apply({ op: 'add', id: row.id, row })
 }
 

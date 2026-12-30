@@ -154,9 +154,9 @@ function Shell({ session }: { session: Session }) {
   const openTour = () => { changeTab('expenses'); setGuide('tour') }
   const openNews = () => setGuide('news')
   // The new expense form lives on «Витрати»: ask for it there.
-  const [addRequested, setAddRequested] = useState(false)
-  const addOpened = useCallback(() => setAddRequested(false), [])
-  const requestAdd = () => { changeTab('expenses'); setAddRequested(true) }
+  const [addRequested, setAddRequested] = useState<'form' | 'phrase' | null>(null)
+  const addOpened = useCallback(() => setAddRequested(null), [])
+  const requestAdd = (how: 'form' | 'phrase' = 'form') => { changeTab('expenses'); setAddRequested(how) }
 
   // Send expenses queued offline: on start and whenever the connection returns.
   const [online, setOnline] = useState(() => navigator.onLine)

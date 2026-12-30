@@ -232,3 +232,40 @@ describe('іконка витрати', () => {
     expect(sent().at(-1)).toMatchObject({ icon: null })
   })
 })
+
+describe('кілька витрат разом', () => {
+  const two = () => [input({ comment: 'Кава' }), input({ comment: 'Таксі' })]
+  it('зберігає одним запитом, перша зверху дня', async () => {
+    const rows = await offline.addExpenses(two())
+    expect(fake.db.calls).toHaveLength(1)
+    expect(fake.db.tables.expenses.map((r) => r.comment)).toEqual(['Кава', 'Таксі'])
+    expect(rows[0].created_at > rows[1].created_at).toBe(true)
+  })
+  it('відмова бази не лишає нічого збереженим і нічого в черзі', async () => {
+    fake.db.failNext({ message: 'check violation', code: '23514' })
+    await expect(offline.addExpenses(two())).rejects.toThrow('check violation')
+    expect(fake.db.tables.expenses ?? []).toEqual([])
+    expect(getPending()).toEqual([])
+  })
+  it('без інтернету чекають у черзі, і їх можна скасувати', async () => {
+    net.onLine = false
+    const rows = await offline.addExpenses(two())
+    expect(getPending()).toHaveLength(2)
+    for (const e of rows) await deleteExpense(e)
+    expect(getPending()).toEqual([])
+  })
+  it('обірваний запит надсилає повторно без дублів', async () => {
+    fake.db.failNext({ network: true })
+    await offline.addExpenses(two())
+    await flushPending()
+    expect(fake.db.tables.expenses).toHaveLength(2)
+    expect(getPending()).toEqual([])
+  })
+  it('видалена категорія зникає лише у своєї витрати', async () => {
+    fake.db.failNext({ message: 'fk', code: '23503' }) // the batch
+    fake.db.failNext({ message: 'fk', code: '23503' }) // the first one alone
+    await offline.addExpenses(two())
+    expect(fake.db.tables.expenses.map((r) => r.category_id)).toEqual([null, 'food'])
+    expect(getPending()).toEqual([])
+  })
+})
