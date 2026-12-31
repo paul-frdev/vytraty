@@ -15,7 +15,7 @@ export interface BackupFile {
   budgets: Budget[]
   recurring?: RecurringPayment[] // since Dec 2026; older files have none
   planned?: PlannedExpense[] // likewise
-  income?: Omit<Income, 'regular_id'>[]
+  income?: (Omit<Income, 'regular_id'> & Partial<Pick<Income, 'regular_id'>>)[] // the first files with income have no regular_id
   regular_income?: RegularIncome[]
 }
 
@@ -39,7 +39,7 @@ export async function fetchBackup(): Promise<BackupFile> {
     all<Budget>('budgets', '*').then((rows) => rows.map(({ id, category_id, monthly_limit_kop, warn_at_percent, period }) => ({ id, category_id, monthly_limit_kop, warn_at_percent, ...(period === 'week' ? { period } : {}) }))),
     all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS, true), // migration 0005
     all<PlannedExpense>('planned_expenses', PLANNED_COLUMNS, true), // migration 0013
-    all<Income>('income', INCOME_COLUMNS, true).then((rows) => rows.map(({ id, source, amount_kop, comment, received_on }) => ({ id, source, amount_kop, comment, received_on }))), // migration 0015
+    all<Income>('income', INCOME_COLUMNS, true), // migration 0015
     all<RegularIncome>('regular_income', REGULAR_INCOME_COLUMNS, true),
   ])
   expenses.sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at))
@@ -234,33 +234,48 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
     }
   }
 
-  // Income: entries like expenses (two identical ones stay two), monthly ones like recurring payments.
+  // Income: monthly ones like recurring payments, entries like expenses (two identical ones stay two).
+  // Monthly ones go first, so that the entries recorded from them can be linked to them again.
   let income = 0
+  const regularIds = new Map<string, string>() // id in the file → id here
+  if (budgetsFrom?.regular_income?.length) {
+    const regularKey = (r: RegularIncome) => [r.source.toLowerCase(), r.amount_kop, r.start_date, (r.comment ?? '').trim()].join('|')
+    const have = new Map((current.regular_income ?? []).map((r) => [regularKey(r), r.id]))
+    for (const r of budgetsFrom.regular_income) {
+      let id = have.get(regularKey(r))
+      if (!id) {
+        const { data, error } = await supabase.from('regular_income')
+          .insert({ source: r.source, amount_kop: r.amount_kop, comment: r.comment, start_date: r.start_date, occurrences: r.occurrences, next_due: r.next_due })
+          .select('id').single()
+        if (error) throw new Error(error.message)
+        id = (data as { id: string }).id
+        have.set(regularKey(r), id)
+        income++
+      }
+      regularIds.set(r.id, id)
+    }
+  }
   if (budgetsFrom?.income?.length) {
-    const entryKey = (i: Omit<Income, 'id' | 'regular_id'>) => [i.received_on, i.amount_kop, i.source.toLowerCase(), (i.comment ?? '').trim()].join('|')
+    const entryKey = (i: Pick<Income, 'received_on' | 'amount_kop' | 'source' | 'comment'>) => [i.received_on, i.amount_kop, i.source.toLowerCase(), (i.comment ?? '').trim()].join('|')
     const have = new Map<string, number>()
     for (const i of current.income ?? []) have.set(entryKey(i), (have.get(entryKey(i)) ?? 0) + 1)
-    const fresh = budgetsFrom.income.filter((i) => {
+    // The database allows one linked entry per date (migration 0015): a second one is added without the link.
+    const linked = new Set((current.income ?? []).filter((i) => i.regular_id).map((i) => `${i.regular_id} ${i.received_on}`))
+    const fresh: Omit<Income, 'id'>[] = []
+    for (const i of budgetsFrom.income) {
       const same = have.get(entryKey(i)) ?? 0
-      if (same > 0) have.set(entryKey(i), same - 1)
-      return same === 0
-    }).map(({ source, amount_kop, comment, received_on }) => ({ source, amount_kop, comment, received_on }))
+      if (same > 0) { have.set(entryKey(i), same - 1); continue }
+      const regularId = regularIds.get(i.regular_id ?? '')
+      const link = `${regularId} ${i.received_on}`
+      const free = regularId !== undefined && !linked.has(link)
+      if (free) linked.add(link)
+      fresh.push({ source: i.source, amount_kop: i.amount_kop, comment: i.comment, received_on: i.received_on, regular_id: free ? regularId : null })
+    }
     for (let i = 0; i < fresh.length; i += 500) {
       const { error } = await supabase.from('income').insert(fresh.slice(i, i + 500))
       if (error) throw new Error(error.message)
     }
-    income = fresh.length
-  }
-  if (budgetsFrom?.regular_income?.length) {
-    const regularKey = (r: RegularIncome) => [r.source.toLowerCase(), r.amount_kop, r.start_date, (r.comment ?? '').trim()].join('|')
-    const have = new Set((current.regular_income ?? []).map(regularKey))
-    for (const r of budgetsFrom.regular_income) {
-      if (have.has(regularKey(r))) continue
-      have.add(regularKey(r))
-      const { error } = await supabase.from('regular_income').insert({ source: r.source, amount_kop: r.amount_kop, comment: r.comment, start_date: r.start_date, occurrences: r.occurrences, next_due: r.next_due })
-      if (error) throw new Error(error.message)
-      income++
-    }
+    income += fresh.length
   }
 
   return { added: toInsert.length, skipped, newCategories, recurring, planned, income, errors: [] }

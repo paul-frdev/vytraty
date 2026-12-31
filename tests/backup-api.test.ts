@@ -143,7 +143,7 @@ describe('автоматична копія: щоденний запуск', () 
     expect(back.budgets.map((b) => [name(b.category_id), b.monthly_limit_kop, b.period])).toEqual([['Подарунки', 50000, 'week']])
     expect(back.recurring).toMatchObject([{ title: 'Оренда', occurrences: 1, next_due: '2027-01-01' }])
     expect(back.planned).toMatchObject([{ title: 'Подарунки', amount_kop: 200000, due_date: '2026-12-31' }])
-    expect(back.income).toMatchObject([{ source: 'Зарплата', amount_kop: 2400000, received_on: '2026-12-05' }])
+    expect(back.income).toMatchObject([{ source: 'Зарплата', amount_kop: 2400000, received_on: '2026-12-05', regular_id: back.regular_income![0].id }])
     expect(back.regular_income).toMatchObject([{ occurrences: 1, next_due: '2027-01-05' }])
   })
 

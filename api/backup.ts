@@ -80,7 +80,7 @@ async function backupFile(userId: string, access: Access): Promise<string> {
     budgets: budgets.map((b) => ({ ...pick(['id', 'category_id', 'monthly_limit_kop', 'warn_at_percent'])(b), ...(b.period === 'week' ? { period: b.period } : {}) })),
     recurring: recurring.map(pick(['id', 'title', 'amount_kop', 'category_id', 'frequency', 'start_date', 'occurrences', 'next_due', 'remind_days_before', 'active'])),
     planned: planned.map(pick(['id', 'title', 'amount_kop', 'category_id', 'due_date'])),
-    income: income.map(pick(['id', 'source', 'amount_kop', 'comment', 'received_on'])),
+    income: income.map(pick(['id', 'source', 'amount_kop', 'comment', 'received_on', 'regular_id'])),
     regular_income: regularIncome.map(pick(['id', 'source', 'amount_kop', 'comment', 'start_date', 'occurrences', 'next_due'])),
   }, null, 2)
 }
