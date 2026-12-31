@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useSheetDismiss } from '../lib/motion'
+import { errorText } from '../lib/offline'
 import { CATEGORY_COLORS, categoryColor } from '../lib/palette'
 import type { Category } from '../lib/types'
 import { CategoryBadge } from './CategoryBadge'
@@ -23,7 +24,7 @@ export function CategoryStyleSheet({ category, onSave, onClose }: {
 
   async function save() {
     setBusy(true); setError('')
-    try { await onSave({ icon, color }); close() } catch (e) { setError((e as Error).message); setBusy(false) }
+    try { await onSave({ icon, color }); close() } catch (e) { setError(errorText(e)); setBusy(false) }
   }
 
   return (

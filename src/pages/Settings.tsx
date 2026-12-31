@@ -11,6 +11,7 @@ import { MenuButton } from '../components/SideMenu'
 import { Button, Card, ErrorText, FieldError, Input, Loading, PageBody, PageHeader, PageTitle, SectionTitle, Skeleton } from '../components/ui'
 import { rowClass } from '../components/styles'
 import { createCategory, updateCategory } from '../lib/api'
+import { errorText } from '../lib/offline'
 import { CATEGORY_COLORS } from '../lib/palette'
 import { categorySchema, type CategoryForm } from '../lib/schemas'
 import type { Category } from '../lib/types'
@@ -26,7 +27,7 @@ export function Settings({ session, categories, catsLoading, onChanged, onImport
 
   async function run(fn: () => Promise<unknown>) {
     setError('')
-    try { await fn(); onChanged(); return true } catch (e) { setError((e as Error).message); return false }
+    try { await fn(); onChanged(); return true } catch (e) { setError(errorText(e)); return false }
   }
 
   function move(i: number, dir: -1 | 1) {

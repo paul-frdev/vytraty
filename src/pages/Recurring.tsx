@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon'
 import { Button, Card, ErrorText, Field, Input, Loading, PageBody, PageHeader, PageTitle, SectionTitle, Select, Sheet, SheetHead, Skeleton } from '../components/ui'
 import { cn, rowClass } from '../components/styles'
 import { deleteRecurring, insertRecurring, postDueRecurring, sendTestPush, updateRecurring } from '../lib/api'
+import { errorText } from '../lib/offline'
 import { today } from '../lib/dates'
 import { formatKop } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
@@ -170,7 +171,7 @@ function RecurringSheet({ categories, item, onClose, onSaved }: {
       const posted = await postDueRecurring().catch(() => 0)
       dismiss(() => onSaved(posted))
     } catch (e) {
-      setError('root', { message: (e as Error).message })
+      setError('root', { message: errorText(e) })
     }
   }
 
@@ -180,7 +181,7 @@ function RecurringSheet({ categories, item, onClose, onSaved }: {
       await updateRecurring(item.id, item.active ? { active: false } : { ...resumePatch(item), reminded_for: null })
       dismiss(() => onSaved(0))
     } catch (e) {
-      setError('root', { message: (e as Error).message })
+      setError('root', { message: errorText(e) })
     }
   }
 
@@ -191,7 +192,7 @@ function RecurringSheet({ categories, item, onClose, onSaved }: {
       await deleteRecurring(item.id)
       dismiss(() => onSaved(0))
     } catch (e) {
-      setError('root', { message: (e as Error).message })
+      setError('root', { message: errorText(e) })
     }
   }
 
@@ -269,7 +270,7 @@ function PushSection() {
       const next = await fn()
       if (next) setState(next)
       setNote(ok)
-    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+    } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
   }
 
   return (

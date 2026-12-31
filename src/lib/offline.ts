@@ -68,8 +68,18 @@ export function refusedCount(): number {
 
 export function isNetworkError(e: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true
+  return isConnectionFailure(e)
+}
+
+function isConnectionFailure(e: unknown): boolean {
   const msg = e instanceof Error ? e.message : String(e)
-  return e instanceof TypeError || /failed to fetch|network|load failed|fetch failed/i.test(msg)
+  return e instanceof TypeError || /failed to fetch|network|load failed|fetch failed|internet connection/i.test(msg)
+}
+
+/** What to show the person when something failed: browsers describe a lost connection in English, each in its own words. */
+export function errorText(e: unknown): string {
+  if (isConnectionFailure(e)) return 'Немає зв\'язку з сервером. Спробуйте ще раз, коли інтернет з\'явиться.'
+  return e instanceof Error ? e.message : String(e)
 }
 
 class DbError extends Error {

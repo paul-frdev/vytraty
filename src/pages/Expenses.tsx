@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ExpenseDays, ExpenseListSkeleton } from '../components/ExpenseDays'
 import { Icon } from '../components/Icon'
 import { useExpenseEditor } from '../components/useExpenseEditor'
+import { LoadFailed } from '../components/LoadFailed'
 import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Chip, ErrorText, PageBody, PageHeader, Skeleton } from '../components/ui'
 import { cn, overTone, warnTone } from '../components/styles'
@@ -18,7 +19,7 @@ import { dueLabel, plannedThisMonth, upcoming } from '../lib/recurring'
 import { partsIn, portions } from '../lib/splits'
 import { plannedOnceThisMonth } from '../lib/planned'
 import { budgetWarnings, dailyAllowance, totalKop } from '../lib/stats'
-import { withPending } from '../lib/offline'
+import { errorText, withPending } from '../lib/offline'
 import { listAllExpenses } from '../lib/api'
 import { checkVoice } from '../lib/voice'
 import { expenseMatcher } from '../lib/search'
@@ -30,7 +31,7 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
   const [query, setQuery] = useState('')
   const [allTime, setAllTime] = useState(false)
   const [allRows, setAllRows] = useState<{ version: number; rows: Expense[] | null; error: string } | null>(null)
-  const { expenses, loading, error } = useMonthExpenses(ym, dataVersion)
+  const { expenses, loading, missing, error, retry } = useMonthExpenses(ym, dataVersion)
 
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const monthTotal = useCountUp(expenses.reduce((s, e) => s + e.amount_kop, 0))
@@ -44,12 +45,14 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
     let cancelled = false
     listAllExpenses()
       .then((rows) => { if (!cancelled) setAllRows({ version: dataVersion, rows, error: '' }) })
-      .catch((e: Error) => { if (!cancelled) setAllRows((s) => ({ version: dataVersion, rows: s?.rows ?? null, error: e.message })) })
+      .catch((e: Error) => { if (!cancelled) setAllRows((s) => ({ version: dataVersion, rows: s?.rows ?? null, error: errorText(e) })) })
     return () => { cancelled = true }
   }, [searchAll, dataVersion, allRows?.version])
 
   const source = searchAll ? withPending(allRows?.rows ?? [], '0001-01-01', '9999-12-31') : expenses
   const allLoading = searchAll && !allRows?.rows && !allRows?.error
+  const allFailed = searchAll && !allRows?.rows && !!allRows?.error
+  const failed = searchAll ? allFailed : missing
   const found = matches ? source.filter(matches) : source
   // With a category picked, a split receipt shows only its part there.
   const visible = filter ? partsIn(found, filter) : found
@@ -84,7 +87,7 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
   // Rows need their category names, so the list waits for both.
   const listLoading = catsLoading || (loading && expenses.length === 0) || extrasLoading
 
-  const alerts = budgetWarnings(budgets, expenses, weekOn && !week.loading && !week.error ? week.expenses : null).map(({ b, pct }) => ({
+  const alerts = budgetWarnings(budgets, expenses, weekOn && !week.loading && !week.missing && !week.error ? week.expenses : null).map(({ b, pct }) => ({
     label: b.category_id === null ? 'Загальний бюджет' : (byId.get(b.category_id)?.name ?? 'Категорія') + (b.period === 'week' ? ' за тиждень' : ''),
     pct,
     over: pct >= 100,
@@ -93,10 +96,10 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
   // «Можна … на день» under the month total: needs an overall limit; hidden once nothing is left (the budget warning says it).
   const overall = budgets.find((b) => b.category_id === null)
   const { days: monthDays, passed } = monthProgress(ym)
-  const perDay = overall && recurring && planned && isCurrentMonth && !loading && !error
+  const perDay = overall && recurring && planned && isCurrentMonth && !loading && !missing && !error
     ? dailyAllowance(overall.monthly_limit_kop, totalKop(expenses), plannedThisMonth(recurring, expenses) + plannedOnceThisMonth(planned), monthDays - passed + 1).perDay
     : 0
-  const perDayLoading = isCurrentMonth && !error && (extrasLoading || (overall && (loading || !recurring || !planned)))
+  const perDayLoading = isCurrentMonth && !missing && !error && (extrasLoading || (overall && (loading || !recurring || !planned)))
 
   return (
     <>
@@ -104,7 +107,7 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
         <MonthSwitcher ym={ym} onChange={onYmChange} onOpenMenu={onOpenMenu}>
           {loading && expenses.length === 0
             ? <Skeleton className="mt-1.5 mb-[7px] h-7 w-36" />
-            : <div className="mt-0.5 text-[26px] font-bold">{formatKop(monthTotal)}</div>}
+            : <div className="mt-0.5 text-[26px] font-bold">{missing ? '—' : formatKop(monthTotal)}</div>}
           {perDayLoading && <Skeleton className="my-1 h-4 w-32" />}
           {!perDayLoading && perDay >= 100 && (
             <button type="button" onClick={onOpenBudget} className="-my-1 min-h-8 px-3 text-[13px] text-muted">
@@ -140,7 +143,7 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
           <div className="flex items-center gap-2">
             <Chip on={!allTime} onClick={() => setAllTime(false)}>Цей місяць</Chip>
             <Chip on={allTime} onClick={() => setAllTime(true)}>За весь час</Chip>
-            {!allLoading && !listLoading && <span className="ml-auto text-[13px] text-muted whitespace-nowrap">{visible.length} · {formatKop(visibleTotal)}</span>}
+            {!allLoading && !listLoading && !failed && <span className="ml-auto text-[13px] text-muted whitespace-nowrap">{visible.length} · {formatKop(visibleTotal)}</span>}
           </div>
         )}
         <div className="scrollbar-none flex gap-2 overflow-x-auto">
@@ -156,9 +159,10 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
         <PageBody>
           {isCurrentMonth && <UnsortedCard expenses={unsorted} otherId={otherCategory(categories)?.id} onOpen={onOpenUnsorted} />}
           {isCurrentMonth && <DealsCard items={watch} onOpen={onOpenDeals} />}
-          <ErrorText>{error || editor.error || (searchAll ? allRows?.error : '')}</ErrorText>
+          <ErrorText>{(!failed && error) || editor.error || (searchAll && !allFailed ? allRows?.error : '')}</ErrorText>
+          {failed && (searchAll ? <LoadFailed what="витрати за весь час" error={allRows?.error} onRetry={() => setAllRows(null)} /> : <LoadFailed what="цей місяць" error={error} onRetry={retry} />)}
           {allLoading && <ExpenseListSkeleton />}
-          {visible.length === 0 && !allLoading && (
+          {visible.length === 0 && !allLoading && !failed && (
             <div className="px-4 py-8 text-center text-muted">
               <p>{matches || expenses.length ? 'Нічого не знайдено.' : 'Цього місяця витрат ще немає. Натисніть «+», щоб додати першу.'}</p>
               {matches && !allTime && (

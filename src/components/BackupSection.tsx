@@ -1,5 +1,6 @@
 import { useState, type ChangeEvent } from 'react'
 import { backupToCsv, download, fetchBackup, importRows, parseBackupJson, rowsFromBackup, rowsFromCsv } from '../lib/backup'
+import { errorText } from '../lib/offline'
 import { today } from '../lib/dates'
 import { Button, Card, ErrorText, Skeleton } from './ui'
 import { AutoBackupStatus } from './AutoBackupStatus'
@@ -19,7 +20,7 @@ export function BackupSection({ onImported }: { onImported: () => void }) {
       else download(`vytraty-${today()}.csv`, backupToCsv(b), 'text/csv;charset=utf-8')
       setMessage(`Експортовано витрат: ${b.expenses.length}.`)
     } catch (e) {
-      setError((e as Error).message)
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -58,7 +59,7 @@ export function BackupSection({ onImported }: { onImported: () => void }) {
       setMessage(parts.join(', ') + '.')
       onImported()
     } catch (e) {
-      setError(e instanceof SyntaxError ? 'Не вдалося прочитати JSON-файл.' : (e as Error).message)
+      setError(e instanceof SyntaxError ? 'Не вдалося прочитати JSON-файл.' : errorText(e))
     } finally {
       setBusy(false)
     }

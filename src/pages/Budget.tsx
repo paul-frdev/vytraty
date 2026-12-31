@@ -5,10 +5,12 @@ import { BalanceCard } from '../components/BalanceCard'
 import { useIncomeEditor } from '../components/useIncomeEditor'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { Icon } from '../components/Icon'
+import { LoadFailed } from '../components/LoadFailed'
 import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Button, Card, Chip, ErrorText, Field, Input, Loading, PageBody, PageHeader, Select, Sheet, SheetHead, Skeleton } from '../components/ui'
 import { cn, overTone, warnTone } from '../components/styles'
 import { deleteBudget, saveBudget } from '../lib/api'
+import { errorText } from '../lib/offline'
 import { currentYM, monthProgress, sameYM, type YM } from '../lib/month'
 import { today, weekDaysLeft } from '../lib/dates'
 import { incomeIn } from '../lib/income'
@@ -30,7 +32,7 @@ type Editing = { budget?: BudgetRow; categoryId: string | null }
 const notice = 'flex animate-rise-in items-start gap-2.5 rounded-[14px] border px-3.5 py-3 text-sm [&>svg]:mt-px [&>svg]:flex-none'
 
 export function Budget({ categories, budgets, metaLoading, recurring, planned, ym, onYmChange, reloadKey, onChanged, onPlannedChanged, onRecorded, income, regularIncome, onIncomeChanged, onOpenIncome, onOpenMenu }: Props) {
-  const { expenses, loading, error } = useMonthExpenses(ym, reloadKey)
+  const { expenses, loading, missing, error, retry } = useMonthExpenses(ym, reloadKey)
   const incomeEditor = useIncomeEditor(regularIncome ?? [], onIncomeChanged)
   const [editing, setEditing] = useState<Editing | null>(null)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
@@ -46,7 +48,8 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
   // Weekly limits are about this week, so another month only says what they are.
   const weekOn = sameYM(ym, currentYM()) && budgets.some((b) => b.period === 'week')
   const weekState = useWeekExpenses(weekOn, reloadKey)
-  const week = weekOn && !weekState.loading && !weekState.error ? weekState.expenses : null
+  const weekFailed = weekState.missing || !!weekState.error
+  const week = weekOn && !weekState.loading && !weekFailed ? weekState.expenses : null
 
   const warnings = budgetWarnings(budgets, expenses, week)
 
@@ -57,6 +60,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
       </PageHeader>
       {metaLoading || (loading && expenses.length === 0) ? <BudgetSkeleton /> : (
       <PageBody gap>
+        {missing ? <LoadFailed what="цей місяць" error={error} onRetry={retry} /> : <>
         <ErrorText>{error || (weekOn && weekState.error) || incomeEditor.error}</ErrorText>
 
         {warnings.map(({ b, pct }) => {
@@ -104,7 +108,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
           {perCat.length === 0 && <p className="m-0 px-4 pt-1 pb-3 text-[13px] text-muted">Поки немає. Додайте ліміт для категорії, на якій хочете економити.</p>}
           {perCat.map((b) => (
             <div key={b.id} className="border-b border-line px-4">
-              <BudgetBar title={byId.get(b.category_id!)?.name ?? 'Категорія'} category={byId.get(b.category_id!)} budget={b} spent={budgetSpent(b, expenses, week)} month={weekOn && !weekState.error ? undefined : spentFor(b.category_id)} onEdit={() => setEditing({ budget: b, categoryId: b.category_id })} />
+              <BudgetBar title={byId.get(b.category_id!)?.name ?? 'Категорія'} category={byId.get(b.category_id!)} budget={b} spent={budgetSpent(b, expenses, week)} month={weekOn && !weekFailed ? undefined : spentFor(b.category_id)} onEdit={() => setEditing({ budget: b, categoryId: b.category_id })} />
             </div>
           ))}
           {free.length > 0 && (
@@ -117,6 +121,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
             </label>
           )}
         </Card>
+        </>}
       </PageBody>
       )}
 
@@ -235,7 +240,7 @@ function BudgetSheet({ title, editing, onClose, onSaved }: { title: string; edit
   const period = useWatch({ control, name: 'period' })
 
   async function act(fn: () => Promise<void>) {
-    try { await fn(); dismiss(onSaved) } catch (e) { setError('root', { message: (e as Error).message }) }
+    try { await fn(); dismiss(onSaved) } catch (e) { setError('root', { message: errorText(e) }) }
   }
 
   const submit = handleSubmit((v) => act(() => saveBudget(editing.budget, editing.categoryId, budgetKop(v.amount), v.warnAt, v.period)))

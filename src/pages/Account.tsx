@@ -8,6 +8,7 @@ import { ThemeSwitch } from '../components/ThemeSwitch'
 import { PasswordInput, PasswordRules } from '../components/PasswordInput'
 import { cn, rowClass } from '../components/styles'
 import { passwordError } from '../lib/authErrors'
+import { errorText } from '../lib/offline'
 import { nameSchema, passwordSchema, type NameForm, type PasswordForm } from '../lib/schemas'
 import { supabase } from '../lib/supabase'
 import { DELETE_WORD, deleteAccount, deleteConfirmed, signOut } from '../lib/account'
@@ -190,7 +191,7 @@ function DeleteAccount({ count }: { count: number | null }) {
       if (kind === 'json') download(`vytraty-${today()}.json`, JSON.stringify(b, null, 2), 'application/json')
       else download(`vytraty-${today()}.csv`, backupToCsv(b), 'text/csv;charset=utf-8')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Не вдалося завантажити копію.')
+      setError(errorText(e))
     }
   }
 
