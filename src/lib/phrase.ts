@@ -115,6 +115,7 @@ export function parsePhrase(text: string, now = new Date()): PhraseItem[] {
   const quantity = (i: number) => {
     const t = tokens[i]
     if (t.kind !== 'num' || t.kop >= 2000 || tokens[i + 1]?.kind !== 'word' || CURRENCY.test(word(i + 1))) return false
+    if (UNIT.test(word(i + 1)) && tokens[i + 2]?.kind === 'num') return false // «молоко, 2 літри 90»: still about the milk
     return tokens.slice(i + 1).find((x) => x.kind !== 'word')?.kind === 'num'
   }
   let waiting = 0 // the amount whose name is still to come
