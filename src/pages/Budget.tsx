@@ -22,7 +22,7 @@ import { plannedOnceThisMonth } from '../lib/planned'
 import { plannedThisMonth } from '../lib/recurring'
 import { budgetSpent, budgetStatus, budgetWarnings, dailyAllowance, plural, totalKop, spentFor as spentIn } from '../lib/stats'
 import type { Budget as BudgetRow, Category, Income, PlannedExpense, RecurringPayment, RegularIncome } from '../lib/types'
-import { useMonthExpenses, useWeekExpenses } from '../lib/useMonthExpenses'
+import { useMonthExpenses, useWeekExpenses, WEEK_FAILED } from '../lib/useMonthExpenses'
 import { confirmDialog } from '../lib/confirm'
 
 interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void; onPlannedChanged: () => void; onRecorded: () => void; income: Income[] | null; regularIncome: RegularIncome[] | null; onIncomeChanged: () => void; onOpenIncome: () => void; onOpenMenu: () => void }
@@ -48,8 +48,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
   // Weekly limits are about this week, so another month only says what they are.
   const weekOn = sameYM(ym, currentYM()) && budgets.some((b) => b.period === 'week')
   const weekState = useWeekExpenses(weekOn, reloadKey)
-  const weekFailed = weekState.missing || !!weekState.error
-  const week = weekOn && !weekState.loading && !weekFailed ? weekState.expenses : null
+  const week = weekOn && !weekState.loading && !weekState.missing ? weekState.expenses : null
 
   const warnings = budgetWarnings(budgets, expenses, week)
 
@@ -61,7 +60,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
       {metaLoading || (loading && expenses.length === 0) ? <BudgetSkeleton /> : (
       <PageBody gap>
         {missing ? <LoadFailed what="цей місяць" error={error} onRetry={retry} /> : <>
-        <ErrorText>{error || (weekOn && weekState.error) || incomeEditor.error}</ErrorText>
+        <ErrorText>{error || (weekOn && (weekState.missing || weekState.error) && WEEK_FAILED) || incomeEditor.error}</ErrorText>
 
         {warnings.map(({ b, pct }) => {
           const name = b.category_id === null ? 'Загальний бюджет' : byId.get(b.category_id)?.name ?? 'Категорія'
@@ -108,7 +107,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
           {perCat.length === 0 && <p className="m-0 px-4 pt-1 pb-3 text-[13px] text-muted">Поки немає. Додайте ліміт для категорії, на якій хочете економити.</p>}
           {perCat.map((b) => (
             <div key={b.id} className="border-b border-line px-4">
-              <BudgetBar title={byId.get(b.category_id!)?.name ?? 'Категорія'} category={byId.get(b.category_id!)} budget={b} spent={budgetSpent(b, expenses, week)} month={weekOn && !weekFailed ? undefined : spentFor(b.category_id)} onEdit={() => setEditing({ budget: b, categoryId: b.category_id })} />
+              <BudgetBar title={byId.get(b.category_id!)?.name ?? 'Категорія'} category={byId.get(b.category_id!)} budget={b} spent={budgetSpent(b, expenses, week)} month={weekOn && !weekState.missing ? undefined : spentFor(b.category_id)} onEdit={() => setEditing({ budget: b, categoryId: b.category_id })} />
             </div>
           ))}
           {free.length > 0 && (

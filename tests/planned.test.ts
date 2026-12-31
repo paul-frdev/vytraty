@@ -3,9 +3,9 @@ import { plannedOnceThisMonth } from '../src/lib/planned'
 import { plannedSchema } from '../src/lib/schemas'
 
 describe('заплановані витрати', () => {
-  it('відкладаються лише плани цього місяця, також із датою, що вже минула', () => {
+  it('відкладаються плани цього місяця і ті, що лишилися з минулих, але не майбутні', () => {
     const plan = (due_date: string) => ({ amount_kop: 100, due_date })
-    expect(plannedOnceThisMonth([plan('2026-11-30'), plan('2026-12-01'), plan('2026-12-31'), plan('2027-01-01')], '2026-12-26')).toBe(200)
+    expect(plannedOnceThisMonth([plan('2026-11-30'), plan('2026-12-01'), plan('2026-12-31'), plan('2027-01-01')], '2026-12-26')).toBe(300)
     expect(plannedOnceThisMonth([], '2026-12-26')).toBe(0)
   })
   it('форма: потрібні назва, сума й дата не в минулому', () => {

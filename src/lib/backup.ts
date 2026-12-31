@@ -35,7 +35,7 @@ async function all<T>(table: string, columns: string, optional = false): Promise
 export async function fetchBackup(): Promise<BackupFile> {
   const [categories, expenses, budgets, recurring, planned, income, regular_income] = await Promise.all([
     all<Category>('categories', 'id, name, icon, color, sort_order, archived'),
-    all<Expense>('expenses', '*').then((rows) => rows.map(({ id, amount_kop, category_id, spent_on, period_end, comment, icon, splits, created_at }) => ({ id, amount_kop, category_id, spent_on, period_end, comment, created_at, ...(icon ? { icon } : {}), ...(splits?.length ? { splits } : {}) }))),
+    all<Expense>('expenses', '*').then((rows) => rows.map(({ id, amount_kop, category_id, spent_on, period_end, comment, icon, splits, recurring_id, created_at }) => ({ id, amount_kop, category_id, spent_on, period_end, comment, created_at, ...(icon ? { icon } : {}), ...(splits?.length ? { splits } : {}), ...(recurring_id ? { recurring_id } : {}) }))),
     all<Budget>('budgets', '*').then((rows) => rows.map(({ id, category_id, monthly_limit_kop, warn_at_percent, period }) => ({ id, category_id, monthly_limit_kop, warn_at_percent, ...(period === 'week' ? { period } : {}) }))),
     all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS, true), // migration 0005
     all<PlannedExpense>('planned_expenses', PLANNED_COLUMNS, true), // migration 0013
@@ -71,7 +71,7 @@ export function download(filename: string, content: string, type: string) {
 /* ---------- Import ---------- */
 
 interface ImportSplit { category: string; amount_kop: number }
-interface ImportRow { spent_on: string; period_end: string | null; amount_kop: number; category: string; comment: string | null; icon?: string | null; splits?: ImportSplit[] }
+interface ImportRow { spent_on: string; period_end: string | null; amount_kop: number; category: string; comment: string | null; icon?: string | null; splits?: ImportSplit[]; recurring_id?: string } // recurring_id: as in the file
 export interface ImportResult { added: number; skipped: number; newCategories: number; recurring: number; planned: number; income: number; errors: string[] }
 
 /** Reads the «Поділ» column; null when it makes no sense for this amount. */
@@ -123,7 +123,7 @@ export function rowsFromCsv(text: string): { rows: ImportRow[]; errors: string[]
 
 export function rowsFromBackup(b: BackupFile): ImportRow[] {
   const names = new Map(b.categories.map((c) => [c.id, c.name]))
-  return b.expenses.map((e) => ({ spent_on: e.spent_on, period_end: e.period_end ?? null, amount_kop: e.amount_kop, category: names.get(e.category_id ?? '') ?? 'Інше', comment: e.comment, ...(e.icon ? { icon: e.icon } : {}),
+  return b.expenses.map((e) => ({ spent_on: e.spent_on, period_end: e.period_end ?? null, amount_kop: e.amount_kop, category: names.get(e.category_id ?? '') ?? 'Інше', comment: e.comment, ...(e.icon ? { icon: e.icon } : {}), ...(e.recurring_id ? { recurring_id: e.recurring_id } : {}),
     ...(e.splits?.length ? { splits: e.splits.map((p) => ({ category: names.get(p.category_id) ?? 'Інше', amount_kop: p.amount_kop })) } : {}) }))
 }
 
@@ -169,13 +169,44 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
     newCategories++
   }
 
-  const toInsert: { spent_on: string; period_end: string | null; amount_kop: number; category_id: string; comment: string | null; icon?: string; splits?: Split[] }[] = []
+  // Recurring payments from a JSON backup: skip ones that already exist (same name, amount, frequency and start).
+  // Their progress (next charge date) is kept, so charges already in the file are not added a second time.
+  // They go before the expenses, so that the ones they recorded can be linked to them again.
+  let recurring = 0
+  const recurringIds = new Map<string, string>() // id in the file → id here
+  if (budgetsFrom?.recurring?.length) {
+    const srcNames = new Map(budgetsFrom.categories.map((c) => [c.id, c.name.toLowerCase()]))
+    const sameKey = (r: RecurringPayment) => [r.title.trim().toLowerCase(), r.amount_kop, r.frequency, r.start_date].join('|')
+    const have = new Map((await all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS)).map((r) => [sameKey(r), r.id]))
+    for (const r of budgetsFrom.recurring) {
+      let id = have.get(sameKey(r))
+      if (!id) {
+        const categoryId = r.category_id ? catByName.get(srcNames.get(r.category_id) ?? '')?.id ?? null : null
+        const { data, error } = await supabase.from('recurring_payments').insert({
+          title: r.title, amount_kop: r.amount_kop, category_id: categoryId, frequency: r.frequency, start_date: r.start_date,
+          occurrences: r.occurrences, next_due: r.next_due, remind_days_before: r.remind_days_before, active: r.active,
+        }).select('id').single()
+        if (error) throw new Error(error.message)
+        id = (data as { id: string }).id
+        have.set(sameKey(r), id)
+        recurring++
+      }
+      recurringIds.set(r.id, id)
+    }
+  }
+
+  // The database allows one linked expense per payment and date (migration 0005): a second one is added without the link.
+  const charged = new Set(current.expenses.filter((e) => e.recurring_id).map((e) => `${e.recurring_id} ${e.spent_on}`))
+  const toInsert: { spent_on: string; period_end: string | null; amount_kop: number; category_id: string; comment: string | null; icon?: string; splits?: Split[]; recurring_id?: string }[] = []
   let skipped = 0
   for (const r of rows) {
     const k = key(r)
     const same = existing.get(k) ?? 0
     if (same > 0) { existing.set(k, same - 1); skipped++; continue }
-    toInsert.push({ spent_on: r.spent_on, period_end: r.period_end, amount_kop: r.amount_kop, category_id: catByName.get(r.category.toLowerCase())!.id, comment: r.comment, ...(r.icon ? { icon: r.icon } : {}),
+    const paymentId = recurringIds.get(r.recurring_id ?? '')
+    const link = paymentId && !charged.has(`${paymentId} ${r.spent_on}`) ? paymentId : undefined
+    if (link) charged.add(`${link} ${r.spent_on}`)
+    toInsert.push({ spent_on: r.spent_on, period_end: r.period_end, amount_kop: r.amount_kop, category_id: catByName.get(r.category.toLowerCase())!.id, comment: r.comment, ...(r.icon ? { icon: r.icon } : {}), ...(link ? { recurring_id: link } : {}),
       ...(r.splits?.length ? { splits: r.splits.map((p) => ({ category_id: catByName.get(p.category.toLowerCase())!.id, amount_kop: p.amount_kop })) } : {}) })
   }
   for (let i = 0; i < toInsert.length; i += 500) {
@@ -192,27 +223,6 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
       if (current.budgets.some((x) => x.category_id === catId)) continue
       const { error } = await supabase.from('budgets').insert({ category_id: catId, monthly_limit_kop: b.monthly_limit_kop, warn_at_percent: b.warn_at_percent, ...(b.period === 'week' && catId ? { period: b.period } : {}) })
       if (error) throw new Error(error.message)
-    }
-  }
-
-  // Recurring payments from a JSON backup: skip ones that already exist (same name, amount, frequency and start).
-  // Their progress (next charge date) is kept, so charges already in the file are not added a second time.
-  let recurring = 0
-  if (budgetsFrom?.recurring?.length) {
-    const srcNames = new Map(budgetsFrom.categories.map((c) => [c.id, c.name.toLowerCase()]))
-    const have = await all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS)
-    const sameKey = (r: RecurringPayment) => [r.title.trim().toLowerCase(), r.amount_kop, r.frequency, r.start_date].join('|')
-    const existingKeys = new Set(have.map(sameKey))
-    for (const r of budgetsFrom.recurring) {
-      if (existingKeys.has(sameKey(r))) continue
-      existingKeys.add(sameKey(r))
-      const categoryId = r.category_id ? catByName.get(srcNames.get(r.category_id) ?? '')?.id ?? null : null
-      const { error } = await supabase.from('recurring_payments').insert({
-        title: r.title, amount_kop: r.amount_kop, category_id: categoryId, frequency: r.frequency, start_date: r.start_date,
-        occurrences: r.occurrences, next_due: r.next_due, remind_days_before: r.remind_days_before, active: r.active,
-      })
-      if (error) throw new Error(error.message)
-      recurring++
     }
   }
 

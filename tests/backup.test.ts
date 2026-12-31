@@ -21,7 +21,7 @@ function sample(): BackupFile {
     categories: [cat('c-food', 'Їжа', 1), cat('c-home', 'Житло', 2)],
     expenses: [
       exp('e1', '2026-12-01', 125050, 'c-food', 'Сільпо; «акція», "знижка"'),
-      exp('e2', '2026-12-05', 1500000, 'c-home', 'Оренда\nгрудень', '2026-12-31'),
+      { ...exp('e2', '2026-12-05', 1500000, 'c-home', 'Оренда\nгрудень', '2026-12-31'), recurring_id: 'r1' },
       exp('e3', '2026-12-31', 99, null, null),
     ],
     budgets: [{ id: 'b1', category_id: null, monthly_limit_kop: 3000000, warn_at_percent: 80 }, { id: 'b2', category_id: 'c-food', monthly_limit_kop: 800000, warn_at_percent: 90, period: 'week' }],
@@ -31,6 +31,9 @@ function sample(): BackupFile {
     regular_income: [{ id: 'g1', source: 'Зарплата', amount_kop: 2400000, comment: null, start_date: '2026-12-05', occurrences: 1, next_due: '2027-01-05' }],
   }
 }
+
+/** Rows as CSV can hold them: only JSON keeps which regular payment recorded an expense. */
+const csvRows = (b: BackupFile) => rowsFromBackup(b).map(({ recurring_id: _, ...row }) => row)
 
 beforeEach(() => { fake.db.reset() })
 
@@ -61,7 +64,7 @@ describe('CSV: експорт і імпорт назад без втрат', () 
     expect(csv.split('\r\n')[0]).toBe('\ufeffДата;Сума;Категорія;Коментар;Період до;Поділ')
     const { rows, errors } = rowsFromCsv(csv)
     expect(errors).toEqual([])
-    expect(rows).toEqual(rowsFromBackup(b))
+    expect(rows).toEqual(csvRows(b))
     expect(rows[0]).toEqual({ spent_on: '2026-12-01', period_end: null, amount_kop: 125050, category: 'Їжа', comment: 'Сільпо; «акція», "знижка"' })
     expect(rows[1].period_end).toBe('2026-12-31')
     expect(rows[2]).toMatchObject({ amount_kop: 99, category: 'Інше', comment: null })
@@ -116,6 +119,7 @@ describe('JSON: резервна копія', () => {
     expect(back.recurring).toHaveLength(1)
     expect(back.recurring![0]).toMatchObject({ title: 'Оренда', occurrences: 2, next_due: '2027-01-05' })
     expect(names.get(back.recurring![0].category_id!)).toBe('Житло')
+    expect(back.expenses.map((e) => e.recurring_id)).toEqual([undefined, back.recurring![0].id, undefined])
     expect(back.planned).toEqual([expect.objectContaining({ title: 'Подарунки', amount_kop: 200000, due_date: '2027-01-31', category_id: back.recurring![0].category_id })])
     expect(back.income!.map((i) => [i.received_on, i.source, i.amount_kop, i.comment])).toEqual([['2026-12-05', 'Зарплата', 2400000, null], ['2026-12-07', 'Переказ', 50000, 'Борг'], ['2026-12-07', 'Переказ', 50000, 'Борг']])
     expect(back.income!.map((i) => i.regular_id ?? null)).toEqual([back.regular_income![0].id, null, null])
@@ -130,6 +134,14 @@ describe('JSON: резервна копія', () => {
     expect(fake.db.tables.expenses).toHaveLength(3)
     expect(fake.db.tables.budgets).toHaveLength(2)
     expect(fake.db.tables.recurring_payments).toHaveLength(1)
+  })
+
+  it('списання, виправлене після копії, не заважає імпорту: друге на ту саму дату лишається без зв\'язку', async () => {
+    const file = sample()
+    await importRows(rowsFromBackup(file), file)
+    fake.db.tables.expenses.find((e) => e.recurring_id)!.amount_kop = 1600000
+    expect(await importRows(rowsFromBackup(file), file)).toMatchObject({ added: 1, recurring: 0 })
+    expect(fake.db.tables.expenses.filter((e) => e.spent_on === '2026-12-05').map((e) => [e.amount_kop, !!e.recurring_id])).toEqual([[1600000, true], [1500000, false]])
   })
 
   it('надходження, виправлене після копії, не заважає імпорту: друге на ту саму дату лишається без зв\'язку', async () => {
@@ -208,7 +220,7 @@ describe('поділ чека', () => {
     expect(csv).toContain(';"180,00 Побутова хімія | 50,50 Тварини"')
     const { rows, errors } = rowsFromCsv(csv)
     expect(errors).toEqual([])
-    expect(rows).toEqual(rowsFromBackup(file))
+    expect(rows).toEqual(csvRows(file))
     await importRows(rows) // creates the parts' categories too
     expect(await restored()).toEqual([[125050, 'Їжа', [['Побутова хімія', 18000], ['Тварини', 5050]]]])
   })

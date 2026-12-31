@@ -7,7 +7,7 @@ import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Chip, ErrorText, PageBody, PageHeader, Skeleton } from '../components/ui'
 import { cn, overTone, warnTone } from '../components/styles'
 import { currentYM, monthProgress, type YM } from '../lib/month'
-import { useMonthExpenses, useWeekExpenses } from '../lib/useMonthExpenses'
+import { useMonthExpenses, useWeekExpenses, WEEK_FAILED } from '../lib/useMonthExpenses'
 import { formatKop, formatWhole } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import type { Budget, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from '../lib/types'
@@ -87,7 +87,7 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
   // Rows need their category names, so the list waits for both.
   const listLoading = catsLoading || (loading && expenses.length === 0) || extrasLoading
 
-  const alerts = budgetWarnings(budgets, expenses, weekOn && !week.loading && !week.missing && !week.error ? week.expenses : null).map(({ b, pct }) => ({
+  const alerts = budgetWarnings(budgets, expenses, weekOn && !week.loading && !week.missing ? week.expenses : null).map(({ b, pct }) => ({
     label: b.category_id === null ? 'Загальний бюджет' : (byId.get(b.category_id)?.name ?? 'Категорія') + (b.period === 'week' ? ' за тиждень' : ''),
     pct,
     over: pct >= 100,
@@ -160,6 +160,7 @@ export function Expenses({ categories, catsLoading, budgets, budgetsLoading, ym,
           {isCurrentMonth && <UnsortedCard expenses={unsorted} otherId={otherCategory(categories)?.id} onOpen={onOpenUnsorted} />}
           {isCurrentMonth && <DealsCard items={watch} onOpen={onOpenDeals} />}
           <ErrorText>{(!failed && error) || editor.error || (searchAll && !allFailed ? allRows?.error : '')}</ErrorText>
+          {weekOn && !failed && (week.missing || week.error) && <ErrorText className="px-1 py-1">{WEEK_FAILED}</ErrorText>}
           {failed && (searchAll ? <LoadFailed what="витрати за весь час" error={allRows?.error} onRetry={() => setAllRows(null)} /> : <LoadFailed what="цей місяць" error={error} onRetry={retry} />)}
           {allLoading && <ExpenseListSkeleton />}
           {visible.length === 0 && !allLoading && !failed && (
