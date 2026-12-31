@@ -1,13 +1,17 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
-import { addExpense, deleteExpense, updateExpense } from '../lib/offline'
+import { addExpense, deleteExpense, newRow, updateExpense } from '../lib/offline'
+import { confirmDialog } from '../lib/confirm'
 import { monthEnd, monthStart, today } from '../lib/dates'
 import { formatKop, kopToInput, parseAmount } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
+import { guessCategory } from '../lib/phrase'
 import { expenseSchema, type ExpenseForm } from '../lib/schemas'
 import { mainPart, MAX_SPLITS } from '../lib/splits'
 import type { Category, Expense, ExpenseInput, Split } from '../lib/types'
+import { otherCategory } from '../lib/unsorted'
+import { useKnownNames } from '../lib/useKnownNames'
 import { CategoryBadge } from './CategoryBadge'
 import { withIcon } from '../lib/categoryIcons'
 import { CategoryGrid } from './CategoryGrid'
@@ -23,7 +27,7 @@ interface Props {
   draft?: Pick<Expense, 'amount_kop' | 'category_id' | 'comment'> // a new expense filled in beforehand
   lastCategoryId?: string | null
   onClose: () => void
-  onSaved: (saved: ExpenseInput) => void
+  onSaved: (saved: ExpenseInput, added?: Expense) => void // `added`: the new expense, for «Скасувати»
   onDeleted: (expense: Expense) => void // the page offers «Повернути»
 }
 
@@ -36,23 +40,28 @@ export function ExpenseSheet({ categories, expense, draft, lastCategoryId, onClo
   const close = () => dismiss(onClose)
   const [icon, setIcon] = useState<string | null>(expense?.icon ?? null)
   const [pickingIcon, setPickingIcon] = useState(false)
-  const [splits, setSplits] = useState<Split[]>(expense?.splits ?? [])
+  const [initialSplits] = useState<Split[]>(expense?.splits ?? [])
+  const [splits, setSplits] = useState(initialSplits)
   const [splitting, setSplitting] = useState<{ part?: Split } | null>(null)
 
-  const { control, register, handleSubmit, setValue, getValues, setError, formState: { errors, isValid, isSubmitting } } = useForm<ExpenseForm>({
+  const { control, register, handleSubmit, setValue, getValues, setError, formState: { errors, isDirty, isValid, isSubmitting } } = useForm<ExpenseForm>({
     resolver: zodResolver(expenseSchema),
     mode: 'onChange',
     defaultValues: {
       amount: expense || draft ? kopToInput((expense ?? draft)!.amount_kop) : '',
-      categoryId: (expense ?? draft)?.category_id ?? lastCategoryId ?? null,
+      categoryId: (expense ?? draft)?.category_id ?? null,
       date: expense?.spent_on ?? today(),
       periodEnd: expense?.period_end ?? null,
       comment: (expense ?? draft)?.comment ?? '',
     },
   })
-  const [amount, date, periodEnd, pickedCategory] = useWatch({ control, name: ['amount', 'date', 'periodEnd', 'categoryId'] })
+  const [amount, date, periodEnd, pickedCategory, comment] = useWatch({ control, name: ['amount', 'date', 'periodEnd', 'categoryId', 'comment'] })
+  // Until a category is tapped, a new expense takes the one its comment points to, like an expense said by voice, or else the last used one.
+  const isNew = !expense && !draft
+  const known = useKnownNames(otherCategory(categories)?.id, isNew)
+  const guessed = isNew && known && comment.trim() ? guessCategory(comment, known, categories) : null
   // Categories may still be loading when the sheet opens: fall back to the first one once they arrive.
-  const categoryId = pickedCategory ?? active[0]?.id ?? null
+  const categoryId = pickedCategory ?? guessed ?? active.find((c) => c.id === lastCategoryId)?.id ?? active[0]?.id ?? null
   const hasPeriod = periodEnd !== null
   const nameOf = (id: string | null) => active.find((c) => c.id === id)?.name ?? 'Без категорії'
 
@@ -73,18 +82,26 @@ export function ExpenseSheet({ categories, expense, draft, lastCategoryId, onClo
 
   async function save(v: ExpenseForm) {
     if (!splitsFit) return
-    const input = { amount_kop: parseAmount(v.amount), category_id: v.categoryId ?? active[0]?.id ?? null, spent_on: v.date, period_end: v.periodEnd, comment: v.comment.trim() || null,
+    const input = { amount_kop: parseAmount(v.amount), category_id: categoryId, spent_on: v.date, period_end: v.periodEnd, comment: v.comment.trim() || null,
       // Only sent when chosen or cleared, so saving works before migration 0009.
       ...(icon !== null || expense?.icon ? { icon } : {}),
       // Likewise, migration 0011.
       ...(parts.length || expense?.splits?.length ? { splits: parts.length ? parts : null } : {}) }
     try {
+      const added = expense ? undefined : newRow(input)
       if (expense) await updateExpense(expense, input)
-      else await addExpense(input)
-      dismiss(() => onSaved(input))
+      else await addExpense(input, added)
+      dismiss(() => onSaved(input, added))
     } catch (e) {
       setError('root', { message: (e as Error).message })
     }
+  }
+
+  /** A tap beside the form or Escape is easily an accident, so what was typed is not thrown away without asking. */
+  async function closeAsking() {
+    const changed = isDirty || icon !== (expense?.icon ?? null) || splits !== initialSplits
+    if (changed && !closing && !isSubmitting && !await confirmDialog({ title: 'Закрити без збереження?', text: 'Введене зникне.', confirmLabel: 'Закрити', cancelLabel: 'Продовжити', danger: true })) return
+    close()
   }
 
   async function remove() {
@@ -101,7 +118,7 @@ export function ExpenseSheet({ categories, expense, draft, lastCategoryId, onClo
     <Sheet
       as="form"
       closing={closing}
-      onClose={close}
+      onClose={() => void closeAsking()}
       label={expense ? 'Редагувати витрату' : 'Нова витрата'}
       onSubmit={handleSubmit(save)}
       footer={<>
@@ -202,6 +219,8 @@ export function ExpenseSheet({ categories, expense, draft, lastCategoryId, onClo
           available={left + (splitting.part?.amount_kop ?? 0)}
           mainName={nameOf(categoryId)}
           onSave={(next) => {
+            // From now on the comment no longer moves the main part, which could swallow this one.
+            if (categoryId !== pickedCategory) set('categoryId', categoryId)
             setSplits(splitting.part ? parts.map((p) => (p === splitting.part ? next : p)) : [...parts, next])
             setSplitting(null)
           }}

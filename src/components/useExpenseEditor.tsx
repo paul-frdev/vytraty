@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { updateRecurring } from '../lib/api'
 import { confirmDialog } from '../lib/confirm'
+import { dateTitle, today } from '../lib/dates'
 import { formatKop } from '../lib/money'
 import { deleteExpense, isNetworkError, restoreExpense } from '../lib/offline'
 import { plural } from '../lib/stats'
@@ -100,7 +101,9 @@ export function useExpenseEditor({ categories, lastCategoryId, recurring, onSave
       )}
       {added && (
         <Toast key={added[0].id} action="Скасувати" onAction={undoAdded}>
-          Записано {added.length} {plural(added.length, 'витрату', 'витрати', 'витрат')} · {formatKop(added.reduce((s, e) => s + e.amount_kop, 0))}
+          {added.length === 1
+            ? `Записано ${formatKop(added[0].amount_kop)} · ${categories.find((c) => c.id === added[0].category_id)?.name ?? 'Без категорії'}, ${added[0].spent_on === today() ? 'сьогодні' : dateTitle(added[0].spent_on)}`
+            : <>Записано {added.length} {plural(added.length, 'витрату', 'витрати', 'витрат')} · {formatKop(added.reduce((s, e) => s + e.amount_kop, 0))}</>}
         </Toast>
       )}
       {phrase && (
@@ -118,13 +121,15 @@ export function useExpenseEditor({ categories, lastCategoryId, recurring, onSave
           expense={sheet.expense}
           lastCategoryId={lastCategoryId}
           onClose={() => setSheet(null)}
-          onSaved={(saved) => {
+          onSaved={(saved, row) => {
             setSheet(null)
             setError('')
+            setDeleted(null)
+            setAdded(row ? [row] : null) // the new one may be in another month or hidden by a filter
             onSaved()
             if (sheet.expense) void offerForNext(sheet.expense, saved.amount_kop)
           }}
-          onDeleted={(e) => { setSheet(null); setError(''); setDeleted(e); onSaved() }}
+          onDeleted={(e) => { setSheet(null); setError(''); setAdded(null); setDeleted(e); onSaved() }}
         />
       )}
     </>

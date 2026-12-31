@@ -163,7 +163,8 @@ async function applyNow(p: PendingOp): Promise<'saved' | 'queued'> {
   }
 }
 
-const newRow = (input: ExpenseInput, at = Date.now()): QueuedRow => ({ ...input, id: crypto.randomUUID(), created_at: new Date(at).toISOString(), recurring_id: null })
+/** A new expense as it will be saved, with an id made here. */
+export const newRow = (input: ExpenseInput, at = Date.now()): QueuedRow => ({ ...input, id: crypto.randomUUID(), created_at: new Date(at).toISOString(), recurring_id: null })
 
 /**
  * Saves several new expenses in one request, so the server takes all of them or none (then it throws).
@@ -190,8 +191,7 @@ async function addMany(rows: QueuedRow[], owner: string | undefined): Promise<Ex
   return rows
 }
 
-export function addExpense(input: ExpenseInput): Promise<'saved' | 'queued'> {
-  const row = newRow(input)
+export function addExpense(input: ExpenseInput, row = newRow(input)): Promise<'saved' | 'queued'> {
   return apply({ op: 'add', id: row.id, row })
 }
 
