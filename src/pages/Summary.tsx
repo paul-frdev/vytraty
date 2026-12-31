@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { BalanceCard } from '../components/BalanceCard'
 import { Donut } from '../components/Donut'
 import { Icon } from '../components/Icon'
 import { MonthDiff } from '../components/MonthDiff'
@@ -6,18 +7,19 @@ import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Card, ErrorText, Loading, PageBody, PageHeader, Skeleton } from '../components/ui'
 import { cn, diffTone } from '../components/styles'
 import { compareUpToDay, currentYM, monthProgress, sameYM, shiftYM, type YM } from '../lib/month'
+import { incomeIn } from '../lib/income'
 import { formatKop, formatWhole } from '../lib/money'
 import { useCountUp } from '../lib/motion'
 import { categoryColor } from '../lib/palette'
 import { plannedOnceThisMonth } from '../lib/planned'
 import { plannedThisMonth } from '../lib/recurring'
 import { byCategory, FORECAST_FROM_DAY, forecastMonth, splitRecurring, totalKop, upToDay } from '../lib/stats'
-import type { Budget, Category, PlannedExpense, RecurringPayment } from '../lib/types'
+import type { Budget, Category, Income, PlannedExpense, RecurringPayment } from '../lib/types'
 import { useMonthExpenses } from '../lib/useMonthExpenses'
 
-interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onOpenCategory: (id: string) => void; onOpenMenu: () => void }
+interface Props { categories: Category[]; catsLoading: boolean; budgets: Budget[]; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onOpenCategory: (id: string) => void; income: Income[] | null; onOpenIncome: () => void; onOpenMenu: () => void }
 
-export function Summary({ categories, catsLoading, budgets, recurring, planned, ym, onYmChange, reloadKey, onOpenCategory, onOpenMenu }: Props) {
+export function Summary({ categories, catsLoading, budgets, recurring, planned, ym, onYmChange, reloadKey, onOpenCategory, income, onOpenIncome, onOpenMenu }: Props) {
   const cur = useMonthExpenses(ym, reloadKey)
   const prev = useMonthExpenses(shiftYM(ym, -1), reloadKey)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
@@ -35,6 +37,8 @@ export function Summary({ categories, catsLoading, budgets, recurring, planned, 
       return { id, value, prev: prevBy.get(id) ?? 0, toDay: curToDay.get(id) ?? 0, label: c?.name ?? 'Без категорії', color: categoryColor(c) }
     })
     .sort((a, b) => b.value - a.value)
+
+  const received = income && totalKop(incomeIn(income, ym))
 
   const loading = cur.loading || prev.loading
   const parts = splitRecurring(cur.expenses)
@@ -68,6 +72,9 @@ export function Summary({ categories, catsLoading, budgets, recurring, planned, 
           {forecastable && (cur.loading || !recurring || !planned) && <Skeleton className="mt-2 h-4 w-56 max-w-full" />}
           {forecast !== null && <Forecast kop={forecast} limit={limit} />}
         </Card>
+
+        {/* Nothing recorded: «Бюджет» is where it is offered. */}
+        {received !== 0 && !cur.error && <BalanceCard income={cur.loading ? null : received} spent={total} onOpen={onOpenIncome} />}
 
         <Card as="section" padded>
           <h2 className="m-0 text-[15px] font-semibold">За категоріями</h2>

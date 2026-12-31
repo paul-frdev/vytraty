@@ -82,3 +82,24 @@ export interface WatchItem {
   offers: Offer[] | null // null until the first check
   checked_at: string | null
 }
+
+/** Money received (migration 0015). It does not change limits or «Можна на день». */
+export interface Income {
+  id: string
+  source: string // a name from INCOME_SOURCES
+  amount_kop: number
+  comment: string | null
+  received_on: string // YYYY-MM-DD
+  regular_id: string | null // recorded from a monthly income
+}
+
+/** Income that repeats every month and is recorded by itself when its date comes. */
+export interface RegularIncome {
+  id: string
+  source: string
+  amount_kop: number
+  comment: string | null
+  start_date: string // YYYY-MM-DD; later dates are counted from it
+  occurrences: number // entries already recorded
+  next_due: string // YYYY-MM-DD
+}

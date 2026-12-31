@@ -27,6 +27,8 @@ function sample(): BackupFile {
     budgets: [{ id: 'b1', category_id: null, monthly_limit_kop: 3000000, warn_at_percent: 80 }, { id: 'b2', category_id: 'c-food', monthly_limit_kop: 800000, warn_at_percent: 90, period: 'week' }],
     recurring: [{ id: 'r1', title: 'Оренда', amount_kop: 1500000, category_id: 'c-home', frequency: 'monthly', start_date: '2026-11-05', occurrences: 2, next_due: '2027-01-05', remind_days_before: 2, active: true }],
     planned: [{ id: 'p1', title: 'Подарунки', amount_kop: 200000, category_id: 'c-home', due_date: '2027-01-31' }],
+    income: [{ id: 'i1', source: 'Зарплата', amount_kop: 2400000, comment: null, received_on: '2026-12-05' }, { id: 'i2', source: 'Переказ', amount_kop: 50000, comment: 'Борг', received_on: '2026-12-07' }, { id: 'i3', source: 'Переказ', amount_kop: 50000, comment: 'Борг', received_on: '2026-12-07' }],
+    regular_income: [{ id: 'g1', source: 'Зарплата', amount_kop: 2400000, comment: null, start_date: '2026-12-05', occurrences: 1, next_due: '2027-01-05' }],
   }
 }
 
@@ -100,7 +102,7 @@ describe('JSON: резервна копія', () => {
   it('експорт → імпорт у порожній акаунт відновлює витрати, категорії, бюджети й регулярні платежі', async () => {
     const file = parseBackupJson(JSON.stringify(sample()))
     const res = await importRows(rowsFromBackup(file), file)
-    expect(res).toEqual({ added: 3, skipped: 0, newCategories: 3, recurring: 1, planned: 1, errors: [] })
+    expect(res).toEqual({ added: 3, skipped: 0, newCategories: 3, recurring: 1, planned: 1, income: 4, errors: [] })
 
     const back = await fetchBackup()
     const names = new Map(back.categories.map((c) => [c.id, c.name]))
@@ -115,13 +117,15 @@ describe('JSON: резервна копія', () => {
     expect(back.recurring![0]).toMatchObject({ title: 'Оренда', occurrences: 2, next_due: '2027-01-05' })
     expect(names.get(back.recurring![0].category_id!)).toBe('Житло')
     expect(back.planned).toEqual([expect.objectContaining({ title: 'Подарунки', amount_kop: 200000, due_date: '2027-01-31', category_id: back.recurring![0].category_id })])
+    expect(back.income!.map((i) => [i.received_on, i.source, i.amount_kop, i.comment])).toEqual([['2026-12-05', 'Зарплата', 2400000, null], ['2026-12-07', 'Переказ', 50000, 'Борг'], ['2026-12-07', 'Переказ', 50000, 'Борг']])
+    expect(back.regular_income).toMatchObject([{ source: 'Зарплата', occurrences: 1, next_due: '2027-01-05' }])
   })
 
   it('повторний імпорт того ж файлу нічого не дублює', async () => {
     const file = sample()
     await importRows(rowsFromBackup(file), file)
     const again = await importRows(rowsFromBackup(file), file)
-    expect(again).toEqual({ added: 0, skipped: 3, newCategories: 0, recurring: 0, planned: 0, errors: [] })
+    expect(again).toEqual({ added: 0, skipped: 3, newCategories: 0, recurring: 0, planned: 0, income: 0, errors: [] })
     expect(fake.db.tables.expenses).toHaveLength(3)
     expect(fake.db.tables.budgets).toHaveLength(2)
     expect(fake.db.tables.recurring_payments).toHaveLength(1)
@@ -213,8 +217,8 @@ describe('іконка витрати', () => {
 })
 
 describe('копія не губить дані мовчки', () => {
-  // Requests start in this order: categories, expenses, budgets, recurring_payments, planned_expenses.
-  it.each([['регулярні платежі', 3], ['плани', 4]])('збій під час читання (%s) зупиняє копію', async (_, before) => {
+  // Requests start in this order: categories, expenses, budgets, recurring_payments, planned_expenses, income, regular_income.
+  it.each([['регулярні платежі', 3], ['плани', 4], ['надходження', 5]])('збій під час читання (%s) зупиняє копію', async (_, before) => {
     for (let i = 0; i < before; i++) fake.db.passNext()
     fake.db.failNext({ message: 'permission denied', code: '42501' })
     await expect(fetchBackup()).rejects.toThrow('permission denied')
@@ -222,8 +226,7 @@ describe('копія не губить дані мовчки', () => {
 
   it('таблиць ще немає (міграції не виконано): копія робиться без них', async () => {
     for (let i = 0; i < 3; i++) fake.db.passNext()
-    fake.db.failNext({ message: 'no table', code: 'PGRST205' })
-    fake.db.failNext({ message: 'no table', code: 'PGRST205' })
-    await expect(fetchBackup()).resolves.toMatchObject({ recurring: [], planned: [] })
+    for (let i = 0; i < 4; i++) fake.db.failNext({ message: 'no table', code: 'PGRST205' })
+    await expect(fetchBackup()).resolves.toMatchObject({ recurring: [], planned: [], income: [], regular_income: [] })
   })
 })

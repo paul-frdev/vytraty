@@ -62,9 +62,12 @@ async function readTable(table: string, userId: string, access: Access, optional
 
 const pick = (columns: string[]) => (row: Row) => Object.fromEntries(columns.map((c) => [c, row[c] ?? null]))
 
+// Their migrations (0013, 0015) may not have been run yet.
+const OPTIONAL_TABLES = new Set(['planned_expenses', 'income', 'regular_income'])
+
 /** The same file as «Експорт JSON» in the app. */
 async function backupFile(userId: string, access: Access): Promise<string> {
-  const [categories, expenses, budgets, recurring, planned] = await Promise.all(['categories', 'expenses', 'budgets', 'recurring_payments', 'planned_expenses'].map((t) => readTable(t, userId, access, t === 'planned_expenses')))
+  const [categories, expenses, budgets, recurring, planned, income, regularIncome] = await Promise.all(['categories', 'expenses', 'budgets', 'recurring_payments', 'planned_expenses', 'income', 'regular_income'].map((t) => readTable(t, userId, access, OPTIONAL_TABLES.has(t))))
   const expense = pick(['id', 'amount_kop', 'category_id', 'spent_on', 'period_end', 'comment', 'created_at'])
   return JSON.stringify({
     app: 'vytraty',
@@ -77,6 +80,8 @@ async function backupFile(userId: string, access: Access): Promise<string> {
     budgets: budgets.map((b) => ({ ...pick(['id', 'category_id', 'monthly_limit_kop', 'warn_at_percent'])(b), ...(b.period === 'week' ? { period: b.period } : {}) })),
     recurring: recurring.map(pick(['id', 'title', 'amount_kop', 'category_id', 'frequency', 'start_date', 'occurrences', 'next_due', 'remind_days_before', 'active'])),
     planned: planned.map(pick(['id', 'title', 'amount_kop', 'category_id', 'due_date'])),
+    income: income.map(pick(['id', 'source', 'amount_kop', 'comment', 'received_on'])),
+    regular_income: regularIncome.map(pick(['id', 'source', 'amount_kop', 'comment', 'start_date', 'occurrences', 'next_due'])),
   }, null, 2)
 }
 

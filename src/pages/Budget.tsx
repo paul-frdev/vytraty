@@ -1,6 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
+import { BalanceCard } from '../components/BalanceCard'
+import { useIncomeEditor } from '../components/useIncomeEditor'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { Icon } from '../components/Icon'
 import { MonthSwitcher } from '../components/MonthSwitcher'
@@ -9,25 +11,27 @@ import { cn, overTone, warnTone } from '../components/styles'
 import { deleteBudget, saveBudget } from '../lib/api'
 import { currentYM, monthProgress, sameYM, type YM } from '../lib/month'
 import { today, weekDaysLeft } from '../lib/dates'
+import { incomeIn } from '../lib/income'
 import { formatKop, formatWhole, kopToInput } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
 import { budgetKop, budgetSchema, type BudgetForm } from '../lib/schemas'
 import { PlannedCard } from '../components/PlannedCard'
 import { plannedOnceThisMonth } from '../lib/planned'
 import { plannedThisMonth } from '../lib/recurring'
-import { budgetSpent, budgetStatus, budgetWarnings, dailyAllowance, plural, spentFor as spentIn } from '../lib/stats'
-import type { Budget as BudgetRow, Category, PlannedExpense, RecurringPayment } from '../lib/types'
+import { budgetSpent, budgetStatus, budgetWarnings, dailyAllowance, plural, totalKop, spentFor as spentIn } from '../lib/stats'
+import type { Budget as BudgetRow, Category, Income, PlannedExpense, RecurringPayment, RegularIncome } from '../lib/types'
 import { useMonthExpenses, useWeekExpenses } from '../lib/useMonthExpenses'
 import { confirmDialog } from '../lib/confirm'
 
-interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void; onPlannedChanged: () => void; onRecorded: () => void; onOpenMenu: () => void }
+interface Props { categories: Category[]; budgets: BudgetRow[]; metaLoading: boolean; recurring: RecurringPayment[] | null; planned: PlannedExpense[] | null; ym: YM; onYmChange: (ym: YM) => void; reloadKey: number; onChanged: () => void; onPlannedChanged: () => void; onRecorded: () => void; income: Income[] | null; regularIncome: RegularIncome[] | null; onIncomeChanged: () => void; onOpenIncome: () => void; onOpenMenu: () => void }
 
 type Editing = { budget?: BudgetRow; categoryId: string | null }
 
 const notice = 'flex animate-rise-in items-start gap-2.5 rounded-[14px] border px-3.5 py-3 text-sm [&>svg]:mt-px [&>svg]:flex-none'
 
-export function Budget({ categories, budgets, metaLoading, recurring, planned, ym, onYmChange, reloadKey, onChanged, onPlannedChanged, onRecorded, onOpenMenu }: Props) {
+export function Budget({ categories, budgets, metaLoading, recurring, planned, ym, onYmChange, reloadKey, onChanged, onPlannedChanged, onRecorded, income, regularIncome, onIncomeChanged, onOpenIncome, onOpenMenu }: Props) {
   const { expenses, loading, error } = useMonthExpenses(ym, reloadKey)
+  const incomeEditor = useIncomeEditor(regularIncome ?? [], onIncomeChanged)
   const [editing, setEditing] = useState<Editing | null>(null)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const { days, passed } = monthProgress(ym)
@@ -53,7 +57,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
       </PageHeader>
       {metaLoading || (loading && expenses.length === 0) ? <BudgetSkeleton /> : (
       <PageBody gap>
-        <ErrorText>{error || (weekOn && weekState.error)}</ErrorText>
+        <ErrorText>{error || (weekOn && weekState.error) || incomeEditor.error}</ErrorText>
 
         {warnings.map(({ b, pct }) => {
           const name = b.category_id === null ? 'Загальний бюджет' : byId.get(b.category_id)?.name ?? 'Категорія'
@@ -70,6 +74,8 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
             </div>
           )
         })}
+
+        {!error && <BalanceCard income={income && totalKop(incomeIn(income, ym))} spent={spentFor(null)} onOpen={onOpenIncome} onAdd={incomeEditor.add} />}
 
         <Card as="section" padded>
           {overall ? (
@@ -114,6 +120,7 @@ export function Budget({ categories, budgets, metaLoading, recurring, planned, y
       </PageBody>
       )}
 
+      {incomeEditor.ui}
       {editing && (
         <BudgetSheet
           title={editing.categoryId === null ? 'Загальний ліміт' : byId.get(editing.categoryId)?.name ?? 'Категорія'}

@@ -23,6 +23,18 @@ export const expenseSchema = z
   })
 export type ExpenseForm = z.input<typeof expenseSchema>
 
+/** Add / edit income. A one-off entry is money already received; a monthly one may start later. */
+export const incomeSchema = z
+  .object({
+    amount: expenseSchema.shape.amount,
+    source: z.string().trim().min(1).max(40),
+    date: z.string().regex(ISO_DATE, 'Вкажіть дату.').refine((d) => d >= '2000-01-01' && d <= '2100-12-31', 'Перевірте рік.'),
+    monthly: z.boolean(),
+    comment: expenseSchema.shape.comment,
+  })
+  .refine((v) => v.monthly || v.date <= today(), { path: ['date'], message: 'Дата не може бути в майбутньому.' })
+export type IncomeForm = z.input<typeof incomeSchema>
+
 /** Amount in hryvnias, typed freely ("5000", "1 250,50"). */
 const hryvnias = (what: string) =>
   z

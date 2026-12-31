@@ -5,7 +5,7 @@ import { supabase } from './supabase'
  * Date of the newest list in «Що нового» (NEWS in components/Guide.tsx). Whoever has not seen this date gets the popup once,
  * so change it together with the list, and only for changes a person would notice.
  */
-export const NEWS_DATE = '2026-12-30'
+export const NEWS_DATE = '2026-12-31'
 
 export type GuideView = 'welcome' | 'tour' | 'news'
 
