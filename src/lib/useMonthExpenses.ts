@@ -14,6 +14,9 @@ export function useMonthExpenses(ym: YM, reloadKey = 0) {
   return useExpenses(cacheKey(ym), from, to, reloadKey, true)
 }
 
+/** Said instead of quietly skipping the weekly limits. */
+export const WEEK_FAILED = 'Поточний тиждень не завантажився, тому тижневі ліміти можуть бути неточними.'
+
 /** This week, Monday to Sunday: it can begin in the month before or end in the next one. Not requested unless `enabled`. */
 export function useWeekExpenses(enabled: boolean, reloadKey = 0) {
   const [from, to] = weekRange(today())

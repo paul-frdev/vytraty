@@ -132,6 +132,7 @@ describe('автоматична копія: щоденний запуск', () 
     const file = parseBackupJson(text)
     await importRows(rowsFromBackup(file), file)
     const back = await fetchBackup()
+    expect(back.expenses.filter((e) => e.recurring_id).map((e) => [e.amount_kop, e.recurring_id])).toEqual([[1500000, back.recurring![0].id]])
     const name = (id: string | null) => back.categories.find((c) => c.id === id)?.name
     expect(back.categories.map((c) => [c.name, c.icon, c.color, c.archived]).sort()).toEqual([['Подарунки', null, '#123456', false], ['Старе', null, expect.any(String), true], ['Їжа', '🍎', '#0f766e', false]].sort())
     expect(back.expenses.map((e) => [e.spent_on, e.amount_kop, name(e.category_id), e.comment, e.period_end, e.icon])).toEqual([
