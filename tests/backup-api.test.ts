@@ -84,6 +84,8 @@ beforeEach(() => {
     ],
     budgets: [{ ...common, id: 'b1', category_id: 'c2', monthly_limit_kop: 50000, warn_at_percent: 80, period: 'week' }],
     planned_expenses: [{ ...common, id: 'p1', title: 'Подарунки', amount_kop: 200000, category_id: 'c1', due_date: '2026-12-31' }],
+    income: [{ ...common, id: 'i1', source: 'Зарплата', amount_kop: 2400000, comment: null, received_on: '2026-12-05', regular_id: 'g1' }, { ...common, id: 'i2', user_id: OTHER, source: 'Чуже', amount_kop: 1, comment: null, received_on: '2026-12-05', regular_id: null }],
+    regular_income: [{ ...common, id: 'g1', source: 'Зарплата', amount_kop: 2400000, comment: null, start_date: '2026-12-05', occurrences: 1, next_due: '2027-01-05' }],
     recurring_payments: [{ ...common, id: 'r1', title: 'Оренда', amount_kop: 1500000, category_id: 'c1', frequency: 'monthly', start_date: '2026-12-01', occurrences: 1, next_due: '2027-01-01', remind_days_before: 2, reminded_for: null, active: true }],
     push_subscriptions: [{ ...common, id: 'p1', endpoint: 'https://push', p256dh: 'k', auth: 'a' }],
   }
@@ -141,6 +143,8 @@ describe('автоматична копія: щоденний запуск', () 
     expect(back.budgets.map((b) => [name(b.category_id), b.monthly_limit_kop, b.period])).toEqual([['Подарунки', 50000, 'week']])
     expect(back.recurring).toMatchObject([{ title: 'Оренда', occurrences: 1, next_due: '2027-01-01' }])
     expect(back.planned).toMatchObject([{ title: 'Подарунки', amount_kop: 200000, due_date: '2026-12-31' }])
+    expect(back.income).toMatchObject([{ source: 'Зарплата', amount_kop: 2400000, received_on: '2026-12-05' }])
+    expect(back.regular_income).toMatchObject([{ occurrences: 1, next_due: '2027-01-05' }])
   })
 
   it('нова копія лише через 7 днів, попередні залишаються', async () => {
@@ -211,8 +215,10 @@ describe('автоматична копія: запит із застосунк�
     expect(parseBackupJson([...files.values()][0].toString()).expenses).toHaveLength(2)
   })
 
-  it('до міграції 0013 копія робиться без планів, а без інших таблиць не робиться', async () => {
+  it('до міграцій 0013 і 0015 копія робиться без планів і надходжень, а без інших таблиць не робиться', async () => {
     delete tables.planned_expenses
+    delete tables.income
+    delete tables.regular_income
     expect((await cron()).status).toBe(200)
     expect(writes()).toHaveLength(1)
     files.clear()

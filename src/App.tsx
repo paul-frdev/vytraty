@@ -4,14 +4,14 @@ import { TabBar, type Tab } from './components/TabBar'
 import { SideDrawer, SideLinks, type SidePage } from './components/SideMenu'
 import { Guide } from './components/Guide'
 import { ConfirmHost } from './components/ConfirmDialog'
-import { listBudgets, listCategories, listPlanned, listRecurring, listUnsorted, listWatch, postDueRecurring } from './lib/api'
+import { listBudgets, listCategories, listIncome, listPlanned, listRecurring, listRegularIncome, listUnsorted, listWatch, postDueIncome, postDueRecurring } from './lib/api'
 import { currentYM, sameYM, type YM } from './lib/month'
 import { flushPending, isNetworkError, onPendingChange, onSynced, refusedCount } from './lib/offline'
 import { markGuideSeen, pickGuide, type GuideView } from './lib/guide'
 import { readCache, writeCache } from './lib/cache'
 import { openedFromNotification } from './lib/notificationLink'
 import { isConfigured } from './lib/supabase'
-import type { Budget as BudgetRow, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from './lib/types'
+import type { Budget as BudgetRow, Category, Expense, Income, PlannedExpense, RecurringPayment, RegularIncome, WatchItem } from './lib/types'
 import { useSession } from './lib/useSession'
 import { Expenses } from './pages/Expenses'
 import { Login } from './pages/Login'
@@ -22,6 +22,7 @@ import { CategoryDetail } from './pages/CategoryDetail'
 import { Summary } from './pages/Summary'
 import { Recurring } from './pages/Recurring'
 import { Deals } from './pages/Deals'
+import { IncomePage } from './pages/IncomePage'
 import { Unsorted } from './pages/Unsorted'
 import { otherCategory } from './lib/unsorted'
 import { cn } from './components/styles'
@@ -104,6 +105,17 @@ function Shell({ session }: { session: Session }) {
       .catch(() => setPlanned((cur) => cur ?? []))
   }, [])
   useEffect(() => { reloadPlanned() }, [reloadPlanned])
+  // Monthly income that is due is recorded first, then both lists load.
+  const [income, setIncome] = useState<Income[] | null>(() => readCache<Income[]>('income') ?? null)
+  const [regularIncome, setRegularIncome] = useState<RegularIncome[] | null>(() => readCache<RegularIncome[]>('regular_income') ?? null)
+  const reloadIncome = useCallback(async () => {
+    await postDueIncome().catch(() => {}) // offline, or before migration 0015
+    await Promise.all([
+      listIncome().then((i) => { setIncome(i); writeCache('income', i) }).catch((e) => { showError(e); setIncome((cur) => cur ?? []) }),
+      listRegularIncome().then((r) => { setRegularIncome(r); writeCache('regular_income', r) }).catch((e) => { showError(e); setRegularIncome((cur) => cur ?? []) }),
+    ])
+  }, [showError])
+  useEffect(() => { void reloadIncome() }, [reloadIncome])
   // Record recurring charges that are due (in case the daily server run has not happened yet), then load the list.
   // Errors are ignored here: before migration 0005 the feature is simply absent.
   const postDue = useCallback(() => {
@@ -131,14 +143,19 @@ function Shell({ session }: { session: Session }) {
   useLayoutEffect(() => { window.scrollTo(0, 0) }, [showUnsorted])
   const openUnsorted = () => setShowUnsorted(true)
 
+  // «Надходження» opens over «Бюджет» or «Підсумки» and goes back to it.
+  const [showIncome, setShowIncome] = useState(false)
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [showIncome])
+  const openIncome = () => setShowIncome(true)
+
   useLayoutEffect(() => { window.scrollTo(0, 0) }, [sidePage])
-  const openSidePage = (p: SidePage) => { setShowUnsorted(false); setSidePage(p) }
+  const openSidePage = (p: SidePage) => { setShowUnsorted(false); setShowIncome(false); setSidePage(p) }
   const closeSidePage = () => setSidePage(null)
   const openRecurring = () => openSidePage('recurring')
   const openDeals = () => openSidePage('deals')
   const openMenu = () => setMenuOpen(true)
 
-  const changeTab = (t: Tab) => { setShowUnsorted(false); summaryScroll.current = 0; setSummaryCategory(null); setTab(t); setSidePage(null) }
+  const changeTab = (t: Tab) => { setShowUnsorted(false); setShowIncome(false); summaryScroll.current = 0; setSummaryCategory(null); setTab(t); setSidePage(null) }
 
   // Welcome for a new account or «Що нового» after an update, once each; the side panel opens them again.
   const [guide, setGuide] = useState<GuideView | null>(null)
@@ -186,17 +203,18 @@ function Shell({ session }: { session: Session }) {
       setDataVersion((v) => v + 1)
       postDue()
       reloadPlanned()
+      void reloadIncome()
     }
     document.addEventListener('visibilitychange', refresh)
     return () => document.removeEventListener('visibilitychange', refresh)
-  }, [postDue, reloadPlanned, showError])
+  }, [postDue, reloadPlanned, reloadIncome, showError])
 
   // Reload after queued changes reach the server; count the ones it refused for the banner.
   const [refused, setRefused] = useState(refusedCount)
   useEffect(() => onSynced(() => setDataVersion((v) => v + 1)), [])
   useEffect(() => onPendingChange(() => setRefused(refusedCount())), [])
 
-  const view = sidePage ?? (showUnsorted ? 'unsorted' : summaryCategory ? 'category' : tab)
+  const view = sidePage ?? (showIncome ? 'income' : showUnsorted ? 'unsorted' : summaryCategory ? 'category' : tab)
   // The first screen replaces its placeholder at once; fading it in would flash an empty page between the two.
   const [firstView] = useState(view)
   const [moved, setMoved] = useState(false)
@@ -211,12 +229,12 @@ function Shell({ session }: { session: Session }) {
         {sidePage === 'account' && <Account session={session} onBack={closeSidePage} />}
         {sidePage === 'recurring' && <Recurring categories={categories} catsLoading={!catsLoaded} recurring={recurring} onBack={closeSidePage} onChanged={reloadRecurring} onPosted={bump} />}
         {sidePage === 'deals' && <Deals onBack={closeSidePage} onChanged={setWatch} />}
-        {!sidePage && (showUnsorted ? <Unsorted categories={categories} catsLoading={!catsLoaded} reloadKey={dataVersion} onBack={() => setShowUnsorted(false)} onSaved={bump} /> : <>
+        {!sidePage && (showIncome ? <IncomePage income={income} regular={regularIncome} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onBack={() => setShowIncome(false)} onChanged={reloadIncome} /> : showUnsorted ? <Unsorted categories={categories} catsLoading={!catsLoaded} reloadKey={dataVersion} onBack={() => setShowUnsorted(false)} onSaved={bump} /> : <>
         {tab === 'expenses' && <Expenses categories={categories} catsLoading={!catsLoaded} budgets={budgets} budgetsLoading={!budgetsLoaded} ym={ym} onYmChange={setYm} onSaved={bump} onOpenBudget={() => setTab('budget')} recurring={recurring} planned={planned} onOpenRecurring={openRecurring} onRecurringChanged={reloadRecurring} dataVersion={dataVersion} watch={watch} onOpenDeals={openDeals} unsorted={unsorted} onOpenUnsorted={openUnsorted} onOpenMenu={openMenu} addRequested={addRequested} onAddOpened={addOpened} />}
         {tab === 'summary' && summaryCategory && <CategoryDetail categoryId={summaryCategory} categories={categories} catsLoading={!catsLoaded} recurring={recurring} onRecurringChanged={reloadRecurring} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onBack={() => setSummaryCategory(null)} onSaved={bump} onOpenUnsorted={openUnsorted} />}
-        {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} budgets={budgets} recurring={recurring} planned={planned} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} onOpenMenu={openMenu} />}
-        {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} planned={planned} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} onPlannedChanged={reloadPlanned} onRecorded={bump} onOpenMenu={openMenu} />}
-        {tab === 'settings' && <Settings session={session} categories={categories} catsLoading={!catsLoaded} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); reloadRecurring(); reloadPlanned(); bump() }} onOpenMenu={openMenu} />}
+        {tab === 'summary' && !summaryCategory && <Summary categories={categories} catsLoading={!catsLoaded} budgets={budgets} recurring={recurring} planned={planned} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onOpenCategory={openCategory} income={income} onOpenIncome={openIncome} onOpenMenu={openMenu} />}
+        {tab === 'budget' && <Budget categories={categories} budgets={budgets} metaLoading={metaLoading} recurring={recurring} planned={planned} ym={ym} onYmChange={setYm} reloadKey={dataVersion} onChanged={reloadBudgets} onPlannedChanged={reloadPlanned} onRecorded={bump} income={income} regularIncome={regularIncome} onIncomeChanged={reloadIncome} onOpenIncome={openIncome} onOpenMenu={openMenu} />}
+        {tab === 'settings' && <Settings session={session} categories={categories} catsLoading={!catsLoaded} onChanged={reloadCategories} onImported={() => { reloadCategories(); reloadBudgets(); reloadRecurring(); reloadPlanned(); void reloadIncome(); bump() }} onOpenMenu={openMenu} />}
         </>)}
       </div>
       <TabBar tab={sidePage ? null : tab} onChange={changeTab}>

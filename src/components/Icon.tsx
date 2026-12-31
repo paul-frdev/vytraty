@@ -11,6 +11,7 @@ const paths = {
   calendar: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM16 3v4M8 3v4M3 11h18',
   trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
   backspace: 'M21 5H9l-6 7 6 7h12zM13 10l4 4M17 10l-4 4',
+  income: 'M12 3v12M6 10l6 6 6-6M4 20h16',
   up: 'M12 19V5M5 12l7-7 7 7',
   down: 'M12 5v14M19 12l-7 7-7-7',
   warning: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',

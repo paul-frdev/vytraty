@@ -1,10 +1,10 @@
-import { PLANNED_COLUMNS, RECURRING_COLUMNS } from './api'
+import { INCOME_COLUMNS, PLANNED_COLUMNS, RECURRING_COLUMNS, REGULAR_INCOME_COLUMNS } from './api'
 import { supabase } from './supabase'
 import { parseCsv, toCsv } from './csv'
 import { parseDate, parseMoney } from './parse'
 import { CATEGORY_COLORS } from './palette'
 import { MAX_SPLITS } from './splits'
-import type { Budget, Category, Expense, PlannedExpense, RecurringPayment, Split } from './types'
+import type { Budget, Category, Expense, Income, PlannedExpense, RecurringPayment, RegularIncome, Split } from './types'
 
 export interface BackupFile {
   app: 'vytraty'
@@ -15,6 +15,8 @@ export interface BackupFile {
   budgets: Budget[]
   recurring?: RecurringPayment[] // since Dec 2026; older files have none
   planned?: PlannedExpense[] // likewise
+  income?: Omit<Income, 'regular_id'>[]
+  regular_income?: RegularIncome[]
 }
 
 /** `optional`: a table whose migration may not have been run yet reads as empty. Any other failure must stop the copy, not thin it out. */
@@ -31,15 +33,17 @@ async function all<T>(table: string, columns: string, optional = false): Promise
 }
 
 export async function fetchBackup(): Promise<BackupFile> {
-  const [categories, expenses, budgets, recurring, planned] = await Promise.all([
+  const [categories, expenses, budgets, recurring, planned, income, regular_income] = await Promise.all([
     all<Category>('categories', 'id, name, icon, color, sort_order, archived'),
     all<Expense>('expenses', '*').then((rows) => rows.map(({ id, amount_kop, category_id, spent_on, period_end, comment, icon, splits, created_at }) => ({ id, amount_kop, category_id, spent_on, period_end, comment, created_at, ...(icon ? { icon } : {}), ...(splits?.length ? { splits } : {}) }))),
     all<Budget>('budgets', '*').then((rows) => rows.map(({ id, category_id, monthly_limit_kop, warn_at_percent, period }) => ({ id, category_id, monthly_limit_kop, warn_at_percent, ...(period === 'week' ? { period } : {}) }))),
     all<RecurringPayment>('recurring_payments', RECURRING_COLUMNS, true), // migration 0005
     all<PlannedExpense>('planned_expenses', PLANNED_COLUMNS, true), // migration 0013
+    all<Income>('income', INCOME_COLUMNS, true).then((rows) => rows.map(({ id, source, amount_kop, comment, received_on }) => ({ id, source, amount_kop, comment, received_on }))), // migration 0015
+    all<RegularIncome>('regular_income', REGULAR_INCOME_COLUMNS, true),
   ])
   expenses.sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at))
-  return { app: 'vytraty', version: 1, exported_at: new Date().toISOString(), categories, expenses, budgets, recurring, planned }
+  return { app: 'vytraty', version: 1, exported_at: new Date().toISOString(), categories, expenses, budgets, recurring, planned, income, regular_income }
 }
 
 const csvMoney = (kop: number) => (kop / 100).toFixed(2).replace('.', ',')
@@ -68,7 +72,7 @@ export function download(filename: string, content: string, type: string) {
 
 interface ImportSplit { category: string; amount_kop: number }
 interface ImportRow { spent_on: string; period_end: string | null; amount_kop: number; category: string; comment: string | null; icon?: string | null; splits?: ImportSplit[] }
-export interface ImportResult { added: number; skipped: number; newCategories: number; recurring: number; planned: number; errors: string[] }
+export interface ImportResult { added: number; skipped: number; newCategories: number; recurring: number; planned: number; income: number; errors: string[] }
 
 /** Reads the «Поділ» column; null when it makes no sense for this amount. */
 function parseSplits(text: string, total: number): ImportSplit[] | null {
@@ -230,5 +234,34 @@ export async function importRows(rows: ImportRow[], budgetsFrom?: BackupFile): P
     }
   }
 
-  return { added: toInsert.length, skipped, newCategories, recurring, planned, errors: [] }
+  // Income: entries like expenses (two identical ones stay two), monthly ones like recurring payments.
+  let income = 0
+  if (budgetsFrom?.income?.length) {
+    const entryKey = (i: Omit<Income, 'id' | 'regular_id'>) => [i.received_on, i.amount_kop, i.source.toLowerCase(), (i.comment ?? '').trim()].join('|')
+    const have = new Map<string, number>()
+    for (const i of current.income ?? []) have.set(entryKey(i), (have.get(entryKey(i)) ?? 0) + 1)
+    const fresh = budgetsFrom.income.filter((i) => {
+      const same = have.get(entryKey(i)) ?? 0
+      if (same > 0) have.set(entryKey(i), same - 1)
+      return same === 0
+    }).map(({ source, amount_kop, comment, received_on }) => ({ source, amount_kop, comment, received_on }))
+    for (let i = 0; i < fresh.length; i += 500) {
+      const { error } = await supabase.from('income').insert(fresh.slice(i, i + 500))
+      if (error) throw new Error(error.message)
+    }
+    income = fresh.length
+  }
+  if (budgetsFrom?.regular_income?.length) {
+    const regularKey = (r: RegularIncome) => [r.source.toLowerCase(), r.amount_kop, r.start_date, (r.comment ?? '').trim()].join('|')
+    const have = new Set((current.regular_income ?? []).map(regularKey))
+    for (const r of budgetsFrom.regular_income) {
+      if (have.has(regularKey(r))) continue
+      have.add(regularKey(r))
+      const { error } = await supabase.from('regular_income').insert({ source: r.source, amount_kop: r.amount_kop, comment: r.comment, start_date: r.start_date, occurrences: r.occurrences, next_due: r.next_due })
+      if (error) throw new Error(error.message)
+      income++
+    }
+  }
+
+  return { added: toInsert.length, skipped, newCategories, recurring, planned, income, errors: [] }
 }

@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Budget, BudgetPeriod, Category, Expense, PlannedExpense, RecurringPayment, WatchItem } from './types'
+import type { Budget, BudgetPeriod, Category, Expense, Income, PlannedExpense, RecurringPayment, RegularIncome, WatchItem } from './types'
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -137,6 +137,67 @@ export async function updatePlanned(id: string, row: Omit<PlannedExpense, 'id'>)
 
 export async function deletePlanned(id: string): Promise<void> {
   checkPlanned(await supabase.from('planned_expenses').delete().eq('id', id))
+}
+
+export const INCOME_COLUMNS = 'id, source, amount_kop, comment, received_on, regular_id'
+export const REGULAR_INCOME_COLUMNS = 'id, source, amount_kop, comment, start_date, occurrences, next_due'
+
+/** Likewise, migration 0015. */
+function checkIncome<T>(res: { data: T | null; error: { message: string; code?: string } | null }): T {
+  if (res.error?.code === 'PGRST205') throw new Error('Надходження ще не налаштовано: виконайте supabase/migrations/0015_income.sql у Supabase → SQL Editor.')
+  return check(res)
+}
+
+/** All income, newest first; none before migration 0015. Read page by page, like listAllExpenses. */
+export async function listIncome(): Promise<Income[]> {
+  const out: Income[] = []
+  for (;;) {
+    const { data, error, count } = await supabase
+      .from('income')
+      .select(INCOME_COLUMNS, { count: 'exact' })
+      .order('received_on', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(out.length, out.length + 999)
+    if (error?.code === 'PGRST205') return []
+    if (error) throw new Error(error.message)
+    out.push(...(data as Income[]))
+    if (data.length === 0 || (count !== null && out.length >= count)) return out
+  }
+}
+
+export async function insertIncome(row: Omit<Income, 'id' | 'regular_id'>): Promise<void> {
+  checkIncome(await supabase.from('income').insert(row))
+}
+
+export async function updateIncome(id: string, row: Omit<Income, 'id' | 'regular_id'>): Promise<void> {
+  checkIncome(await supabase.from('income').update(row).eq('id', id))
+}
+
+export async function deleteIncome(id: string): Promise<void> {
+  checkIncome(await supabase.from('income').delete().eq('id', id))
+}
+
+export async function listRegularIncome(): Promise<RegularIncome[]> {
+  const res = await supabase.from('regular_income').select(REGULAR_INCOME_COLUMNS).order('next_due').order('source')
+  return res.error?.code === 'PGRST205' ? [] : check(res)
+}
+
+export async function insertRegularIncome(row: Omit<RegularIncome, 'id'>): Promise<void> {
+  checkIncome(await supabase.from('regular_income').insert(row))
+}
+
+export async function updateRegularIncome(id: string, patch: Partial<Omit<RegularIncome, 'id'>>): Promise<void> {
+  checkIncome(await supabase.from('regular_income').update(patch).eq('id', id))
+}
+
+export async function deleteRegularIncome(id: string): Promise<void> {
+  checkIncome(await supabase.from('regular_income').delete().eq('id', id))
+}
+
+/** Records monthly income whose date has come (by Kyiv time). */
+export async function postDueIncome(): Promise<void> {
+  check(await supabase.rpc('post_due_income'))
 }
 
 /** Records every recurring charge that is due (today by Kyiv time or missed). Returns how many expenses were added. */
