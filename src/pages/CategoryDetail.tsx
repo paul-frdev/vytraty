@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { ExpenseDays, ExpenseListSkeleton } from '../components/ExpenseDays'
 import { Icon } from '../components/Icon'
+import { LoadFailed } from '../components/LoadFailed'
 import { MonthDiff } from '../components/MonthDiff'
 import { MonthSwitcher } from '../components/MonthSwitcher'
 import { cn } from '../components/styles'
@@ -64,6 +65,7 @@ export function CategoryDetail({ categoryId, categories, catsLoading, recurring,
 
       {catsLoading || cur.loading ? <DetailSkeleton /> : (
         <PageBody gap>
+          {cur.missing ? <LoadFailed what="цей місяць" error={cur.error} onRetry={cur.retry} /> : <>
           <ErrorText>{cur.error || prev.error || editor.error}</ErrorText>
           <Card as="section" padded>
             <span className="text-[13px] text-muted">
@@ -72,7 +74,7 @@ export function CategoryDetail({ categoryId, categories, catsLoading, recurring,
                 : 'Цього місяця витрат у цій категорії немає.'}
             </span>
             <span className="text-[32px] font-bold">{formatKop(shownTotal)}</span>
-            {prev.loading ? <Skeleton className="h-4 w-64 max-w-full" /> : <MonthDiff ym={ym} expenses={expenses} prevExpenses={mine(prev.expenses)} />}
+            {prev.loading ? <Skeleton className="h-4 w-64 max-w-full" /> : prev.missing ? <span className="text-[13px] text-muted">Минулий місяць не завантажився, порівняти не вдалося.</span> : <MonthDiff ym={ym} expenses={expenses} prevExpenses={mine(prev.expenses)} />}
           </Card>
 
           {canSort && (
@@ -117,6 +119,7 @@ export function CategoryDetail({ categoryId, categories, catsLoading, recurring,
               <ExpenseDays expenses={visible} byId={byId} onOpen={editor.open} inCategory />
             </section>
           )}
+          </>}
         </PageBody>
       )}
       {editor.ui}

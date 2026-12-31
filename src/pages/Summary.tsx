@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { BalanceCard } from '../components/BalanceCard'
 import { Donut } from '../components/Donut'
 import { Icon } from '../components/Icon'
+import { LoadFailed } from '../components/LoadFailed'
 import { MonthDiff } from '../components/MonthDiff'
 import { MonthSwitcher } from '../components/MonthSwitcher'
 import { Card, ErrorText, Loading, PageBody, PageHeader, Skeleton } from '../components/ui'
@@ -57,12 +58,14 @@ export function Summary({ categories, catsLoading, budgets, recurring, planned, 
       </PageHeader>
       {catsLoading || (loading && total === 0) ? <SummarySkeleton /> : (
       <PageBody gap>
+        {cur.missing ? <LoadFailed what="цей місяць" error={cur.error} onRetry={cur.retry} /> : <>
         <ErrorText>{cur.error || prev.error}</ErrorText>
         <Card as="section" padded>
           <span className="text-[13px] text-muted">Витрачено за місяць</span>
           <span className="text-[32px] font-bold">{formatKop(shownTotal)}</span>
           {loading && <Skeleton className="h-4 w-64 max-w-full" />}
-          {!loading && <MonthDiff ym={ym} expenses={cur.expenses} prevExpenses={prev.expenses} />}
+          {!loading && prev.missing && <span className="text-[13px] text-muted">Минулий місяць не завантажився, порівняти не вдалося.</span>}
+          {!loading && !prev.missing && <MonthDiff ym={ym} expenses={cur.expenses} prevExpenses={prev.expenses} />}
           {!cur.loading && parts.recurring > 0 && (
             <dl className="mt-2 mb-0 grid w-full grid-cols-2 gap-3 border-t border-line pt-3">
               <Part label="Регулярні платежі" kop={parts.recurring} />
@@ -115,6 +118,7 @@ export function Summary({ categories, catsLoading, budgets, recurring, planned, 
             </>
           )}
         </Card>
+        </>}
       </PageBody>
       )}
     </>

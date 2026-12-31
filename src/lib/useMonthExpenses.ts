@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { listExpenses } from './api'
 import { readCache, writeCache } from './cache'
 import { monthRange, today, weekRange } from './dates'
@@ -25,14 +25,21 @@ export function useWeekExpenses(enabled: boolean, reloadKey = 0) {
  * The last copy saved on the device is shown at once and while offline.
  */
 function useExpenses(rangeKey: string, from: string, to: string, reloadKey: number, enabled: boolean) {
+  const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<{ range: string; rows: Expense[] | undefined; loaded: string; error: string }>(
     () => ({ range: rangeKey, rows: readCache<Expense[]>(rangeKey), loaded: '', error: '' }),
   )
   const [pendingTick, setPendingTick] = useState(0)
-  const key = `${rangeKey}-${reloadKey}`
+  const key = `${rangeKey}-${reloadKey}-${attempt}`
 
   // Switching month: show that month's saved copy right away (render-time reset, no flash of the old month).
   if (state.range !== rangeKey) setState({ range: rangeKey, rows: readCache<Expense[]>(rangeKey), loaded: '', error: '' })
+
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  useEffect(() => {
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [retry])
 
   useEffect(() => onPendingChange(() => setPendingTick((t) => t + 1)), [])
 
@@ -46,9 +53,8 @@ function useExpenses(rangeKey: string, from: string, to: string, reloadKey: numb
       })
       .catch((e: Error) => {
         if (cancelled) return
-        // Offline: keep the saved copy without an error (the app already shows the offline banner).
-        const offline = isNetworkError(e)
-        setState((s) => ({ ...s, rows: s.rows ?? (offline ? [] : undefined), loaded: key, error: offline ? '' : e.message }))
+        // Offline: keep the saved copy without an error. Without a copy `missing` tells the page that nothing is known.
+        setState((s) => ({ ...s, loaded: key, error: isNetworkError(e) ? '' : e.message }))
       })
     return () => { cancelled = true }
   }, [from, to, rangeKey, key, enabled])
@@ -60,5 +66,7 @@ function useExpenses(rangeKey: string, from: string, to: string, reloadKey: numb
   }, [server, pendingTick, from, to])
 
   // `loading` is only true when there is nothing to show yet, so the saved copy replaces the skeleton.
-  return { expenses, loading: server === undefined && state.loaded !== key, error: state.error }
+  // `missing`: the request failed and there is no copy, so `expenses` has only what waits on this device and its sum says nothing.
+  const loading = server === undefined && state.loaded !== key
+  return { expenses, loading, missing: enabled && server === undefined && !loading, error: state.error, retry }
 }

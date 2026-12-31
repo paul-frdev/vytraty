@@ -6,7 +6,7 @@ import { listAllExpenses } from '../lib/api'
 import { dayTitle } from '../lib/dates'
 import { formatKop } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
-import { isNetworkError, moveExpenses, withPending } from '../lib/offline'
+import { errorText, isNetworkError, moveExpenses, withPending } from '../lib/offline'
 import { plural } from '../lib/stats'
 import type { Category, Expense } from '../lib/types'
 import { nextCategoryId, otherCategory, readKept, setKept, unsortedShops, type UnsortedShop } from '../lib/unsorted'
@@ -58,7 +58,7 @@ export function Unsorted({ categories, catsLoading, reloadKey, onBack, onSaved }
     try {
       await moveExpenses(shop.expenses, category.id)
     } catch (e) {
-      setError((e as Error).message)
+      setError(errorText(e))
       onSaved() // a long list may have moved in part: show what the server has
       return
     }
@@ -81,7 +81,7 @@ export function Unsorted({ categories, catsLoading, reloadKey, onBack, onSaved }
       for (const id of new Set(before.map((e) => e.category_id))) await moveExpenses(before.filter((e) => e.category_id === id), id)
       replace(before)
     } catch (e) {
-      setError((e as Error).message)
+      setError(errorText(e))
     }
     onSaved()
   }

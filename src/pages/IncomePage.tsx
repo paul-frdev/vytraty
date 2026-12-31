@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { BalanceCard } from '../components/BalanceCard'
 import { CategoryBadge } from '../components/CategoryBadge'
 import { Icon } from '../components/Icon'
+import { LoadFailed } from '../components/LoadFailed'
 import { MonthSwitcher } from '../components/MonthSwitcher'
 import { cn, rowClass } from '../components/styles'
 import { Button, Card, ErrorText, Loading, PageBody, PageHeader, PageTitle, SectionTitle, Skeleton } from '../components/ui'
@@ -27,7 +28,7 @@ interface Props {
 
 /** «Надходження»: opened from its card on «Бюджет» and «Підсумки». */
 export function IncomePage({ income, regular, ym, onYmChange, reloadKey, onBack, onChanged }: Props) {
-  const { expenses, loading, error } = useMonthExpenses(ym, reloadKey)
+  const { expenses, loading, missing, error, retry } = useMonthExpenses(ym, reloadKey)
   const editor = useIncomeEditor(regular ?? [], onChanged)
   const entries = income && incomeIn(income, ym)
   const expected = sameYM(ym, currentYM()) ? regular ?? [] : []
@@ -56,8 +57,8 @@ export function IncomePage({ income, regular, ym, onYmChange, reloadKey, onBack,
         <MonthSwitcher ym={ym} onChange={onYmChange} />
       </PageHeader>
       <PageBody gap>
-        <ErrorText>{error || editor.error}</ErrorText>
-        <BalanceCard income={entries && !loading ? totalKop(entries) : null} spent={totalKop(expenses)} />
+        <ErrorText>{(!missing && error) || editor.error}</ErrorText>
+        {missing ? <LoadFailed what="витрати за цей місяць" error={error} onRetry={retry} /> : <BalanceCard income={entries && !loading ? totalKop(entries) : null} spent={totalKop(expenses)} />}
         <Button onClick={editor.add} className="self-start"><span className="inline-flex items-center gap-1.5"><Icon name="plus" size={18} />Додати надходження</span></Button>
         {!entries || !regular ? (
           <Card>

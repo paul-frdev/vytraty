@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Card, ErrorText, Skeleton } from './ui'
 import { createIngestToken, getIngestToken, revokeIngestToken, type IngestTokenInfo } from '../lib/api'
+import { errorText } from '../lib/offline'
 import { confirmDialog } from '../lib/confirm'
 
 const fmt = (iso: string) => new Date(iso).toLocaleString('uk-UA', { dateStyle: 'medium', timeStyle: 'short' })
@@ -14,7 +15,7 @@ export function ApplePaySection({ userId }: { userId: string }) {
   const endpoint = `${window.location.origin}/api/ingest`
 
   useEffect(() => {
-    getIngestToken().then(setInfo, (e: Error) => { setInfo(null); setError(e.message) })
+    getIngestToken().then(setInfo, (e: Error) => { setInfo(null); setError(errorText(e)) })
   }, [])
 
   async function create() {
@@ -23,13 +24,13 @@ export function ApplePaySection({ userId }: { userId: string }) {
     try {
       setToken(await createIngestToken())
       setInfo(await getIngestToken())
-    } catch (e) { setError((e as Error).message) }
+    } catch (e) { setError(errorText(e)) }
   }
 
   async function revoke() {
     if (!await confirmDialog({ title: 'Вимкнути автозапис?', text: 'Ключ перестане працювати.', confirmLabel: 'Вимкнути', danger: true })) return
     setError('')
-    try { await revokeIngestToken(userId); setInfo(null); setToken('') } catch (e) { setError((e as Error).message) }
+    try { await revokeIngestToken(userId); setInfo(null); setToken('') } catch (e) { setError(errorText(e)) }
   }
 
   async function copy(label: string, value: string) {

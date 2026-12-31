@@ -10,7 +10,7 @@ vi.mock('../src/lib/supabase', async () => {
 })
 
 const offline = await import('../src/lib/offline')
-const { addExpense, deleteExpense, flushPending, getPending, isNetworkError, onSynced, refusedCount, newRow, restoreExpense, savesSettled, updateExpense, withPending } = offline
+const { addExpense, deleteExpense, flushPending, getPending, isNetworkError, onSynced, errorText, refusedCount, newRow, restoreExpense, savesSettled, updateExpense, withPending } = offline
 
 const net = { onLine: true }
 let uuid = 0
@@ -27,6 +27,16 @@ beforeEach(() => {
 const input = (over: Partial<ExpenseInput> = {}): ExpenseInput => ({ amount_kop: 5000, category_id: 'food', spent_on: '2026-12-17', period_end: null, comment: 'кава', ...over })
 const onServer = (over: Partial<Expense> = {}): Expense => ({ id: 'srv-1', created_at: '2026-12-10T08:00:00Z', recurring_id: null, ...input({ spent_on: '2026-12-10' }), ...over })
 const ops = () => getPending().map((p) => [p.op, p.id, p.error ?? null])
+
+describe('errorText', () => {
+  it.each(['TypeError: Failed to fetch', 'Load failed', 'The Internet connection appears to be offline.', 'The network connection was lost.'])('«%s» пояснює українською', (m) => {
+    expect(errorText(new Error(m))).toMatch(/^Немає зв'язку/)
+  })
+  it('інші помилки лишає як є, навіть без інтернету', () => {
+    net.onLine = false
+    expect(errorText(new Error('Це не файл резервної копії «Витрат».'))).toBe('Це не файл резервної копії «Витрат».')
+  })
+})
 
 describe('онлайн', () => {
   it('нову витрату можна скасувати: вона збережена з відомим наперед id', async () => {

@@ -6,7 +6,7 @@ import { addWatch, deleteWatch, listWatch, refreshDeals } from '../lib/api'
 import { readCache, writeCache } from '../lib/cache'
 import { bestOffer, checkedLabel, discountPercent, STORE_NAMES, untilLabel, WATCH_LIMIT } from '../lib/deals'
 import { formatKop } from '../lib/money'
-import { isNetworkError } from '../lib/offline'
+import { errorText, isNetworkError } from '../lib/offline'
 import type { Offer, WatchItem } from '../lib/types'
 
 export function Deals({ onBack, onChanged }: { onBack: () => void; onChanged?: (items: WatchItem[]) => void }) {
@@ -26,13 +26,13 @@ export function Deals({ onBack, onChanged }: { onBack: () => void; onChanged?: (
   useEffect(() => {
     listWatch().then((list) => { setItems(list); writeCache('watch', list); onChanged?.(list) }, (e: unknown) => {
       setItems((cur) => cur ?? [])
-      if (!isNetworkError(e)) setError((e as Error).message)
+      if (!isNetworkError(e)) setError(errorText(e))
     })
   }, [onChanged])
 
   async function refresh() {
     setBusy('refresh'); setError('')
-    try { await refreshDeals(); await reload() } catch (e) { setError((e as Error).message) } finally { setBusy(null) }
+    try { await refreshDeals(); await reload() } catch (e) { setError(errorText(e)) } finally { setBusy(null) }
   }
 
   async function add(e: FormEvent) {
@@ -48,7 +48,7 @@ export function Deals({ onBack, onChanged }: { onBack: () => void; onChanged?: (
       await refreshDeals()
       await reload()
     } catch (err) {
-      setError((err as Error).message)
+      setError(errorText(err))
     } finally {
       setBusy(null)
     }
@@ -58,7 +58,7 @@ export function Deals({ onBack, onChanged }: { onBack: () => void; onChanged?: (
     setError('')
     const prev = items
     setItems((cur) => (cur ?? []).filter((i) => i.id !== item.id))
-    try { await deleteWatch(item.id); const left = (prev ?? []).filter((i) => i.id !== item.id); writeCache('watch', left); onChanged?.(left) } catch (e) { setItems(prev); setError((e as Error).message) }
+    try { await deleteWatch(item.id); const left = (prev ?? []).filter((i) => i.id !== item.id); writeCache('watch', left); onChanged?.(left) } catch (e) { setItems(prev); setError(errorText(e)) }
   }
 
   const list = items ?? []
