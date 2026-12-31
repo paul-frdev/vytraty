@@ -10,7 +10,7 @@ vi.mock('../src/lib/supabase', async () => {
 })
 
 const offline = await import('../src/lib/offline')
-const { addExpense, deleteExpense, flushPending, getPending, isNetworkError, onSynced, refusedCount, restoreExpense, savesSettled, updateExpense, withPending } = offline
+const { addExpense, deleteExpense, flushPending, getPending, isNetworkError, onSynced, refusedCount, newRow, restoreExpense, savesSettled, updateExpense, withPending } = offline
 
 const net = { onLine: true }
 let uuid = 0
@@ -29,6 +29,14 @@ const onServer = (over: Partial<Expense> = {}): Expense => ({ id: 'srv-1', creat
 const ops = () => getPending().map((p) => [p.op, p.id, p.error ?? null])
 
 describe('онлайн', () => {
+  it('нову витрату можна скасувати: вона збережена з відомим наперед id', async () => {
+    const row = newRow(input())
+    expect(await addExpense(input(), row)).toBe('saved')
+    expect(fake.db.tables.expenses.map((e) => e.id)).toEqual([row.id])
+    await deleteExpense(row)
+    expect(fake.db.tables.expenses).toEqual([])
+  })
+
   it('зберігає одразу, без черги', async () => {
     expect(await addExpense(input())).toBe('saved')
     expect(getPending()).toEqual([])

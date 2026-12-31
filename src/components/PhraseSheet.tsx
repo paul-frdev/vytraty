@@ -1,17 +1,16 @@
-import { useEffect, useState, type RefObject } from 'react'
+import { useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { listAllExpenses } from '../lib/api'
-import { readCache, writeCache } from '../lib/cache'
 import { dayTitle } from '../lib/dates'
 import { formatKop } from '../lib/money'
 import { useSheetDismiss } from '../lib/motion'
-import { addExpenses, withPending } from '../lib/offline'
-import { guessCategory, knownNames, parsePhrase, sameNamed, withoutItem, type KnownNames } from '../lib/phrase'
+import { addExpenses } from '../lib/offline'
+import { guessCategory, parsePhrase, sameNamed, withoutItem } from '../lib/phrase'
 import { plural } from '../lib/stats'
 import type { Category, Expense } from '../lib/types'
 import { otherCategory } from '../lib/unsorted'
 import { voiceReady } from '../lib/voice'
 import { useKeyboard } from '../lib/useKeyboard'
+import { useKnownNames } from '../lib/useKnownNames'
 import { CategoryBadge } from './CategoryBadge'
 import { CategoryGrid } from './CategoryGrid'
 import { Icon } from './Icon'
@@ -19,7 +18,6 @@ import { Listening } from './Listening'
 import { Button, ErrorText, Sheet, SheetHead, Skeleton } from './ui'
 
 const HEIGHT = 480 // fits three rows: listening, recognising and the result take the same place
-const NAMES = 'names' // names with their categories, kept on the device for work offline
 
 /** Several expenses from one phrase: said to our microphone, dictated with the one on the phone's keyboard, or typed. */
 export function PhraseSheet({ categories, field, listen, onClose, onSaved }: {
@@ -41,21 +39,7 @@ export function PhraseSheet({ categories, field, listen, onClose, onSaved }: {
   const [error, setError] = useState('')
 
   const otherId = otherCategory(categories)?.id
-  const [known, setKnown] = useState<KnownNames | null>(() => readCache<KnownNames>(NAMES) ?? null) // null while loading
-  useEffect(() => {
-    let cancelled = false
-    const giveUp = () => { if (!cancelled) setKnown((cur) => cur ?? []) } // the built-in guesses still work
-    const slow = setTimeout(giveUp, 4000) // a poor connection must not hold up saving
-    listAllExpenses().then(
-      (rows) => {
-        const names = knownNames(withPending(rows, '0001-01-01', '9999-12-31'), otherId)
-        writeCache(NAMES, names)
-        if (!cancelled) setKnown(names)
-      },
-      giveUp,
-    )
-    return () => { cancelled = true; clearTimeout(slow) }
-  }, [otherId])
+  const known = useKnownNames(otherId)
 
   const active = categories.filter((c) => !c.archived)
   const items = parsePhrase(text).map((i) => ({ ...i, categoryId: picked[i.title] ?? guessCategory(i.title, known ?? [], categories) }))
