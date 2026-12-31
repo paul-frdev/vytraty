@@ -27,7 +27,7 @@ function sample(): BackupFile {
     budgets: [{ id: 'b1', category_id: null, monthly_limit_kop: 3000000, warn_at_percent: 80 }, { id: 'b2', category_id: 'c-food', monthly_limit_kop: 800000, warn_at_percent: 90, period: 'week' }],
     recurring: [{ id: 'r1', title: 'Оренда', amount_kop: 1500000, category_id: 'c-home', frequency: 'monthly', start_date: '2026-11-05', occurrences: 2, next_due: '2027-01-05', remind_days_before: 2, active: true }],
     planned: [{ id: 'p1', title: 'Подарунки', amount_kop: 200000, category_id: 'c-home', due_date: '2027-01-31' }],
-    income: [{ id: 'i1', source: 'Зарплата', amount_kop: 2400000, comment: null, received_on: '2026-12-05' }, { id: 'i2', source: 'Переказ', amount_kop: 50000, comment: 'Борг', received_on: '2026-12-07' }, { id: 'i3', source: 'Переказ', amount_kop: 50000, comment: 'Борг', received_on: '2026-12-07' }],
+    income: [{ id: 'i1', source: 'Зарплата', amount_kop: 2400000, comment: null, received_on: '2026-12-05', regular_id: 'g1' }, { id: 'i2', source: 'Переказ', amount_kop: 50000, comment: 'Борг', received_on: '2026-12-07' }, { id: 'i3', source: 'Переказ', amount_kop: 50000, comment: 'Борг', received_on: '2026-12-07' }],
     regular_income: [{ id: 'g1', source: 'Зарплата', amount_kop: 2400000, comment: null, start_date: '2026-12-05', occurrences: 1, next_due: '2027-01-05' }],
   }
 }
@@ -118,6 +118,7 @@ describe('JSON: резервна копія', () => {
     expect(names.get(back.recurring![0].category_id!)).toBe('Житло')
     expect(back.planned).toEqual([expect.objectContaining({ title: 'Подарунки', amount_kop: 200000, due_date: '2027-01-31', category_id: back.recurring![0].category_id })])
     expect(back.income!.map((i) => [i.received_on, i.source, i.amount_kop, i.comment])).toEqual([['2026-12-05', 'Зарплата', 2400000, null], ['2026-12-07', 'Переказ', 50000, 'Борг'], ['2026-12-07', 'Переказ', 50000, 'Борг']])
+    expect(back.income!.map((i) => i.regular_id ?? null)).toEqual([back.regular_income![0].id, null, null])
     expect(back.regular_income).toMatchObject([{ source: 'Зарплата', occurrences: 1, next_due: '2027-01-05' }])
   })
 
@@ -129,6 +130,22 @@ describe('JSON: резервна копія', () => {
     expect(fake.db.tables.expenses).toHaveLength(3)
     expect(fake.db.tables.budgets).toHaveLength(2)
     expect(fake.db.tables.recurring_payments).toHaveLength(1)
+  })
+
+  it('надходження, виправлене після копії, не заважає імпорту: друге на ту саму дату лишається без зв\'язку', async () => {
+    const file = sample()
+    await importRows(rowsFromBackup(file), file)
+    Object.assign(fake.db.tables.income[0], { amount_kop: 2500000 })
+    expect((await importRows(rowsFromBackup(file), file)).income).toBe(1)
+    const salary = fake.db.tables.income.filter((i) => i.source === 'Зарплата')
+    expect(salary.map((i) => [i.amount_kop, !!i.regular_id])).toEqual([[2500000, true], [2400000, false]])
+  })
+
+  it('копія без regular_id теж відновлюється', async () => {
+    const file = sample()
+    delete file.income![0].regular_id
+    expect((await importRows(rowsFromBackup(file), file)).income).toBe(4)
+    expect(fake.db.tables.income.every((i) => i.regular_id === null)).toBe(true)
   })
 
   it('дві однакові покупки за день відновлюються обидві, а повторний імпорт не додає третю', async () => {
